@@ -96,6 +96,10 @@ their first OTA. Pet uploads are a separate operation.
 | [Meeting mode](plugin/MEETINGS.md) | Experimental and off by default. Tap the lower button twice, hold the third press for 3 seconds and check for red REC. Double-tap to stop. [Agent guide](plugin/AGENT-GUIDE.md) |
 | Two-way translation | Deferred until the new headset controls and separate audio paths are available. No translation mode in this build. |
 
+## Community
+
+Read the [contributing guide](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md), [changelog](CHANGELOG.md) and [security policy](SECURITY.md). Open an [issue](https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/issues) to report a problem or propose a change.
+
 We opened xixi because the hardware, firmware and computer-side hub should be inspectable and adaptable by the people who use them. The reference build shows how a physical control, local voice services and an original pet interface can work together without a Skytech account or subscription backend. Skytech also builds hardware for other teams; see [tavindevices.com](https://tavindevices.com/) for our manufacturing work.
 
 See [architecture](docs/FIRMWARE-ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [security](SECURITY.md) and [Apache-2.0 license](LICENSE).
