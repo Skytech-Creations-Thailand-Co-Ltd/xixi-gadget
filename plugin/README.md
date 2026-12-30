@@ -6,7 +6,7 @@ Give your local agent this request:
 
 The hub runs on the owner's computer. One gadget sends audio after a physical PTT press. The hub invokes one local voice adapter for ASR, one selected agent and TTS. TavinConnects handles gadget setup over Bluetooth. No Skytech account or cloud API is involved in this path.
 
-**Developer preview.** The Go hub builds for macOS, Linux and Windows. The included end-to-end voice adapter targets macOS with Hermes and Cantonese speech. Windows and Linux need a compatible native voice executable. This repository has no universal installer, automatic key rotation or packaged Windows/Linux speech stack. Never report voice setup complete based on a build or HTTP check alone.
+**Developer preview.** Choose the [macOS adapter](macos/README.md) or the [Linux and Windows adapter](desktop.md). Speech models, language packs and the user's agent are installed separately. Verify a physical PTT exchange before reporting voice readiness.
 
 ## 1. Inspect the host before making changes
 
@@ -48,7 +48,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Hub build failed' }
 ## 3. Select exactly one voice adapter
 
 - **macOS reference** – follow [macOS voice setup](macos/README.md). Check the installed Hong Kong Cantonese model, Sinji voice, Hermes executable and its configured provider. A local agent can still use a remote model. Explain where transcripts go before testing private speech.
-- **Linux, Windows or another agent** – locate or implement a user-approved executable that reads a single utterance to EOF on stdin, transcribes locally, invokes exactly one selected agent, then synthesizes the answer. On Windows use a native executable or executable wrapper. The hub supplies no arguments. A missing adapter blocks voice setup. Report which ASR, agent or TTS component is missing.
+- **Linux or Windows** — [Build and configure xixi-voice](desktop.md) in the same shell before continuing to step 4. Select one answer-only agent executable. Preserve the environment when starting the Hub.
 - The adapter contract is mono signed PCM16 little-endian at 16 kHz in both directions. Emit only raw PCM to stdout, padded to 640-byte frames. No WAV header, prompts or debug output. Complete output within 60 seconds, maximum 1,920,000 bytes. Exit nonzero on failure. Keep the session PTT-only. Do not schedule agent polling, run commands from transcripts or grant file access.
 - Prefer a direct answer for simple requests. The current adapter produces one complete reply. [Fast acknowledgement and background work](../docs/FAST-REPLY.md) is a proposal.
 
@@ -77,7 +77,7 @@ if (-not (Test-Path -LiteralPath $key)) {
   $bytes = New-Object byte[] 32
   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
   try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-  $hex = [BitConverter]::ToString($bytes).Replace('-', '')
+  $hex = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
   $stream = [IO.File]::Open($key, [IO.FileMode]::CreateNew)
   try { $stream.Write([Text.Encoding]::ASCII.GetBytes($hex), 0, 64) } finally { $stream.Dispose() }
   Remove-Variable hex, bytes

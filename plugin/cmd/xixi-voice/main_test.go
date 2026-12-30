@@ -200,4 +200,16 @@ func TestWindowsSpeech(t *testing.T) {
 	if len(out) < 3200 || bytes.Equal(out, make([]byte, len(out))) {
 		t.Fatal("missing synthesized speech")
 	}
+	// Recognize synthetic speech through the actual offline dictation engine.
+	dir := t.TempDir()
+	audio := append(make([]byte, 6400), out...)
+	audio = append(audio, make([]byte, 16000)...)
+	if err := os.WriteFile(filepath.Join(dir, "input.wav"), wav(audio), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	if text, code := recognize(ctx, c, dir); code != 0 || text == "" {
+		t.Fatalf("native recognition failed with code %d", code)
+	}
 }

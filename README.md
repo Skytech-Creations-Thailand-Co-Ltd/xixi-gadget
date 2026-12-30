@@ -1,10 +1,10 @@
 # xixi-gadget
 
-**Developer preview** · ESP32-S3 · macOS · Physical push-to-talk
+**Developer preview** · ESP32-S3 · macOS / Linux / Windows · Physical push-to-talk
 
 **Hold the lower button to speak. Release it to hear one local agent answer.**
 
-xixi is a round ESP32-S3 voice companion for your own computer. The gadget handles the button, microphone, speaker and animated pet. The headless **Gadget Connections Hub** on your Mac handles speech and calls your chosen agent. You can put the phone away after setup.
+xixi is a round ESP32-S3 voice companion for your own computer. The gadget handles the button, microphone, speaker and animated pet. The headless **Gadget Connections Hub** on your computer handles speech and calls your chosen agent. You can put the phone away after setup.
 
 ![Pom, Sprig, Fenn, Nori, Fig, Pearl, Taro, Pip, Rumi and Miso](docs/pets.png)
 
@@ -16,7 +16,7 @@ flowchart TD
         P["Hold physical PTT"] --> M["Onboard microphone"]
         S["Onboard speaker and progress bar"]
     end
-    subgraph Mac["Your Mac · Gadget Connections Hub"]
+    subgraph Host["Your computer · Gadget Connections Hub"]
         H["Authenticated device endpoint"] --> A["Speech to text"]
         A --> L["Hub invokes one local agent"]
         L --> T["Text to speech"]
@@ -27,13 +27,23 @@ flowchart TD
 
 The Hub starts a turn on demand. There is no scheduled agent polling. The agent runs with the permissions and tools you choose. Check any external services it uses before sending sensitive material. The voice path requires no Skytech account or Skytech API.
 
+## Choose a host
+
+| Host | Local speech | Setup |
+| --- | --- | --- |
+| macOS | Apple Speech and system voices | [macOS adapter](plugin/macos/README.md) |
+| Linux | whisper.cpp, eSpeak NG and SoX | [Linux adapter](plugin/desktop.md#linux) |
+| Windows | Windows PowerShell 5.1 and installed System.Speech recognizers and voices | [Windows adapter](plugin/desktop.md#windows) |
+
+Start with the [Hub installation guide](plugin/README.md). Each host uses the same firmware, WSS endpoint and one selected local agent. Check that your preferred spoken language is available on that host.
+
 ## Set up your board
 
 The reference build targets the **Waveshare ESP32-S3-Touch-AMOLED-1.75C**, with a 1.75-inch round 466 × 466 touchscreen, 32 MB flash and 8 MB PSRAM. Use [ESP-IDF 5.5.2 and the board profile](sdk/README.md). Double-press the lower button to open settings.
 
 ```mermaid
 flowchart TD
-    A["Local agent installs the macOS Hub"] --> V["Verify WSS route and create a private device key"]
+    A["Local agent installs the desktop Hub"] --> V["Verify WSS route and create a private device key"]
     V --> Q{"How do you want to configure xixi?"}
     Q -->|"New blank board"| U["Agent prepares Wi-Fi, Hub and pet images for USB"]
     Q -->|"Optional phone setup"| B["TavinConnects pairs over Bluetooth"]
@@ -44,7 +54,7 @@ flowchart TD
 ```
 
 - **With your own agent** — [Copy the setup request](AGENT-SETUP.md). A new board can be prepared over USB without a phone. Keep private files outside the checkout.
-- **With TavinConnects** — Install the [macOS Hub](plugin/README.md) and flash the firmware and pet pack first. Use **Add device → Find it nearby**, verify the device suffix and pair. The app can scan for 2.4 GHz networks, add or forget saved networks (up to eight), set the Hub WSS URL and device key, and preview, select or replace pets. The agent is selected on the Mac.
+- **With TavinConnects** — Install the [desktop Hub](plugin/README.md) and flash the firmware and pet pack first. Use **Add device → Find it nearby**, verify the device suffix and pair. The app can scan for 2.4 GHz networks, add or forget saved networks (up to eight), set the Hub WSS URL and device key, and preview, select or replace pets. The agent is selected on the computer.
 - **Beta access** — [Join the public iOS TestFlight group](https://testflight.apple.com/join/44PnQeqK). TavinConnects 1.0.2 (62), with Xixi Gadget BLE and Hub setup, is waiting for Apple Beta App Review; it will appear in TestFlight after approval.
 - **Android** — [Download TavinConnects 1.0.2 (63) APK](https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/releases/download/tavinconnects-android-1.0.2-63/TavinConnects-Android-1.0.2-63.apk). Package `com.skytech.skytech_setup`; APK SHA-256 `5b53ca29902a688bc8e8e75cb4f4fdf57daaea49303e8debb82904e93aecfc0a`. This public beta APK has not been smoke-tested on a physical Android handset. Neither download is required for USB setup.
 

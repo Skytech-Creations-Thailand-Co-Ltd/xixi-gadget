@@ -14,10 +14,13 @@ import (
 // the mapping under test keys on.
 func exitErrorWithCode(t *testing.T, code int) *exec.ExitError {
 	t.Helper()
+	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		t.Skip("requires a POSIX shell to produce a specific exit status")
+		cmd = exec.Command("cmd.exe", "/d", "/c", "exit", strconv.Itoa(code))
+	} else {
+		cmd = exec.Command("sh", "-c", "exit "+strconv.Itoa(code))
 	}
-	err := exec.Command("sh", "-c", "exit "+strconv.Itoa(code)).Run()
+	err := cmd.Run()
 	if err == nil {
 		t.Fatalf("stub command unexpectedly succeeded, wanted exit status %d", code)
 	}

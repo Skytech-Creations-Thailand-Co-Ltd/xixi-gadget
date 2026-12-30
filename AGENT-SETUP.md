@@ -1,14 +1,16 @@
 # Set up xixi with your own agent
 
-Copy this request to the agent on your Mac.
+Copy this request to the agent on your macOS, Linux or Windows computer.
 
-> Use https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget and follow AGENT-SETUP.md and plugin/README.md. Check for an existing installation. Configure the headless Hub, one local agent, macOS ASR and TTS, and verify the Tailscale route. Ask before opening a public gateway. Keep keys and Wi-Fi credentials in private local files and out of chat. Prepare the Waveshare firmware, my chosen pet and connection settings. Identify the board and ask before writing flash. Preserve an existing board's pairing and settings. Verify a physical PTT turn and report any untested steps.
+> Use https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget and follow AGENT-SETUP.md and plugin/README.md. Check for an existing installation. Configure the headless Hub, one local agent, local ASR and TTS for this operating system, and verify the Tailscale route. Ask before opening a public gateway. Keep keys and Wi-Fi credentials in private local files and out of chat. Prepare the Waveshare firmware, my chosen pet and connection settings. Identify the board and ask before writing flash. Preserve an existing board's pairing and settings. Verify a physical PTT turn and report any untested steps.
 
-## Mac
+## Desktop Hub
 
 Follow the [Hub guide](plugin/README.md) through endpoint verification. Use a reachable TLS hostname. Tailscale Serve requires a working route into the tailnet. For a gadget on ordinary Wi-Fi, a user-approved Funnel can expose the authenticated device listener. Keep the control listener on loopback. For USB provisioning use the same local key file as the Hub. For phone setup use the guide's private copy actions.
 
-## New blank board only
+## New blank board only (macOS or Linux provisioning host)
+
+The USB helper uses POSIX file permissions. A Windows Hub can use TavinConnects for an already flashed board or a separate macOS or Linux machine for initial USB provisioning.
 
 Check the board profile, flash size and partition table first. Never write these two NVS images to an existing installation. They replace Wi-Fi, pairing and Hub storage. For an existing board use its settings and TavinConnects instead.
 

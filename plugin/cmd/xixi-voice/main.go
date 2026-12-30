@@ -181,13 +181,13 @@ func recognize(ctx context.Context, c config, dir string) (string, int) {
 }
 
 // Bound stdout even if an agent prints diagnostics or leaves a pipe open.
-type replyBuffer struct{ bytes.Buffer }
+type replyBuffer struct{ data bytes.Buffer }
 
 func (b *replyBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > 8192 {
+	if b.data.Len()+len(p) > 8192 {
 		return 0, errors.New("reply too large")
 	}
-	return b.Buffer.Write(p)
+	return b.data.Write(p)
 }
 
 func ask(ctx context.Context, c config, dir, text string) (string, int) {
@@ -210,7 +210,7 @@ func ask(ctx context.Context, c config, dir, text string) (string, int) {
 	cmd.Stdout = &output
 	cmd.WaitDelay = time.Second
 	wait := cmd.Run()
-	buf := output.Bytes()
+	buf := output.data.Bytes()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", agentTimeout
 	}
