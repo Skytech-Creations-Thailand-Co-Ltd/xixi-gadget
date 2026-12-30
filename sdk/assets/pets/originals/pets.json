@@ -1,0 +1,52 @@
+[
+  {
+    "id": "pom",
+    "name": "Pom",
+    "file": "pom.png"
+  },
+  {
+    "id": "sprig",
+    "name": "Sprig",
+    "file": "sprig.png"
+  },
+  {
+    "id": "fenn",
+    "name": "Fenn",
+    "file": "fenn.png"
+  },
+  {
+    "id": "nori",
+    "name": "Nori",
+    "file": "nori.png"
+  },
+  {
+    "id": "fig",
+    "name": "Fig",
+    "file": "fig.png"
+  },
+  {
+    "id": "pearl",
+    "name": "Pearl",
+    "file": "pearl.png"
+  },
+  {
+    "id": "taro",
+    "name": "Taro",
+    "file": "taro.png"
+  },
+  {
+    "id": "pip",
+    "name": "Pip",
+    "file": "pip.png"
+  },
+  {
+    "id": "rumi",
+    "name": "Rumi",
+    "file": "rumi.png"
+  },
+  {
+    "id": "miso",
+    "name": "Miso",
+    "file": "miso.png"
+  }
+]

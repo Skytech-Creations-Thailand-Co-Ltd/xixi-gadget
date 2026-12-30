@@ -1,0 +1,78 @@
+# xixi-gadget
+
+**Developer preview** · ESP32-S3 · macOS · Physical push-to-talk
+
+**Hold the lower button to speak. Release it to hear one local agent answer.**
+
+xixi is a round ESP32-S3 voice companion for your own computer. The gadget handles the button, microphone, speaker and animated pet. The headless **Gadget Connections Hub** on your Mac handles speech and calls your chosen agent. You can put the phone away after setup.
+
+![Pom, Sprig, Fenn, Nori, Fig, Pearl, Taro, Pip, Rumi and Miso](docs/pets.png)
+
+## How a conversation works
+
+```mermaid
+flowchart TD
+    subgraph Board["Waveshare ESP32-S3"]
+        P["Hold physical PTT"] --> M["Onboard microphone"]
+        S["Onboard speaker and progress bar"]
+    end
+    subgraph Mac["Your Mac · Gadget Connections Hub"]
+        H["Authenticated device endpoint"] --> A["Speech to text"]
+        A --> L["Hub invokes one local agent"]
+        L --> T["Text to speech"]
+    end
+    M -->|"Wi-Fi · WSS audio"| H
+    T -->|"WSS reply"| S
+```
+
+The Hub starts a turn on demand. There is no scheduled agent polling. The agent runs with the permissions and tools you choose. Check any external services it uses before sending sensitive material. The voice path requires no Skytech account or Skytech API.
+
+## Set up your board
+
+The reference build targets the **Waveshare ESP32-S3-Touch-AMOLED-1.75C**, with a 1.75-inch round 466 × 466 touchscreen, 32 MB flash and 8 MB PSRAM. Use [ESP-IDF 5.5.2 and the board profile](sdk/README.md). Double-press the lower button to open settings.
+
+```mermaid
+flowchart TD
+    A["Local agent installs the macOS Hub"] --> V["Verify WSS route and create a private device key"]
+    V --> Q{"How do you want to configure xixi?"}
+    Q -->|"New blank board"| U["Agent prepares Wi-Fi, Hub and pet images for USB"]
+    Q -->|"Optional phone setup"| B["TavinConnects pairs over Bluetooth"]
+    B --> C["Choose Wi-Fi, enter Hub URL and key, select a pet"]
+    U --> G["Gadget connects to Hub over Wi-Fi"]
+    C --> G
+    G --> P["Check Ready and test a spoken reply"]
+```
+
+- **With your own agent** — [Copy the setup request](AGENT-SETUP.md). A new board can be prepared over USB without a phone. Keep private files outside the checkout.
+- **With TavinConnects** — Install the [macOS Hub](plugin/README.md) and flash the firmware and pet pack first. Use **Add device → Find it nearby**, verify the device suffix and pair. The app can scan for 2.4 GHz networks, add or forget saved networks (up to eight), set the Hub WSS URL and device key, and preview, select or replace pets. The agent is selected on the Mac.
+- **Beta access** — A public iOS TestFlight invitation is planned. The Android beta is planned for [tavindevices.com](https://tavindevices.com/). Neither download is required for USB setup.
+
+## Firmware updates · planned
+
+TavinConnects is optional for initial USB setup and everyday voice use.
+It will be required for OTA updates. The phone sends the firmware itself
+over Bluetooth Low Energy. The Hub stays out of the update path.
+
+```mermaid
+flowchart LR
+    A["TavinConnects · select update"] -->|"Firmware over BLE"| B["xixi · verify image"]
+    B -->|"Valid"| C["Restart and check new version"]
+    B -->|"Invalid or interrupted"| D["Keep current firmware"]
+    C -->|"Version and result over BLE"| A
+```
+
+The current Waveshare build has a single factory application partition
+and no BLE firmware receiver. Existing boards need a migration plan before
+their first OTA. Pet uploads are a separate operation.
+
+## Release scope
+
+| Feature | Status |
+| --- | --- |
+| Physical Gadget PTT | Current voice input. Uses the onboard microphone and speaker. |
+| [Ten original animated pets](sdk/assets/pets/README.md) | Included with source art, a renderer and a packer. Replace individual designs or build a custom catalog. |
+| [SC-J26 ESP32 SDK](https://github.com/Skytech-Creations-Thailand-Co-Ltd/ows4gadget-esp32-sdk) | Under development in a separate repository. Earbud pairing, headset PTT and audio routing are outside this release. |
+| Meeting mode | In development and testing for a later release. Continuous capture and meeting notes are excluded from this build. |
+| Two-way translation | Deferred until the new headset controls and separate audio paths are available. No translation mode in this build. |
+
+See [architecture](docs/FIRMWARE-ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [security](SECURITY.md) and [Apache-2.0 license](LICENSE).
