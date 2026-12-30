@@ -23,7 +23,7 @@ class AdapterMeetingTest(unittest.TestCase):
                 shutil.copy(Path(__file__).with_name(name), home)
             (home / "xixi-asr").write_text("""#!/bin/sh
 case "$1" in
- input.wav) echo '現在開會' ;;
+ input.wav) exit 1 ;;
  */segment-0001.wav) echo 'decision to test the prototype' ;;
  */segment-0002.wav) echo 'deadline Friday' ;;
  *) exit 1 ;;
@@ -41,12 +41,10 @@ echo 'Prototype test due Friday'
             for path in [agent, home / "xixi-asr", home / "meeting-notes.py"]:
                 path.chmod(0o700)
             env = dict(HOME=str(root), PATH="/usr/bin:/bin", XIXI_MEETINGS="1",
-                       XIXI_MEETING_ALLOWED="1", XIXI_MEETING_WORKSPACE=str(root),
+                       XIXI_MEETING_WORKSPACE=str(root),
                        XIXI_MEETING_HANDLER=str(home / "meeting-notes.py"),
                        XIXI_NOTES_STYLE="owners first", PYTHONUTF8="1")
             cmd = [sys.executable, "-B", str(home / "sky-voice.py")]
-            first = subprocess.run(cmd, input=bytes(6400), env=env, capture_output=True, timeout=10)
-            self.assertEqual((first.returncode, first.stdout), (49, b"XIM1"))
             self.assertFalse(list(root.glob("**/notes.md")))
             folder = root / "meeting-test"
             folder.mkdir()

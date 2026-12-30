@@ -55,16 +55,6 @@ def turn(folder):
     if len(text) > 2000 or text.startswith(("[", "(")):
         raise ValueError()
     # Keep host status local. The agent receives only general questions.
-    if xixi_meeting.requested(text):
-        if os.getenv("XIXI_MEETING_ALLOWED") != "1":
-            sys.exit(51)
-        try:
-            xixi_meeting.handler()
-        except ValueError:
-            sys.exit(50)
-        sys.stdout.buffer.write(b"XIM1")
-        sys.stdout.buffer.flush()
-        sys.exit(49)
     if os.environ.get("XIXI_GADGET_VOLUME") == "1":
         request = volume_request(text)
         if request is not None:
@@ -76,10 +66,13 @@ def turn(folder):
     reply = local_status(text)
     if reply is None:
         mark(43, "agent")
-        Path("prompt").write_text("你係 Sky。用簡短廣東話口語回答以下語音問題，最多 120 字。只回答，唔執行操作。你無法查閱電腦即時資料，唔好估計或聲稱已執行操作。\n" + text)
+        guide = xixi_meeting.guidance()
+        Path("prompt").write_text("用對方嘅語言簡短回答，最多 120 字。只回答，唔執行操作。"
+                                  "唔好估計即時狀態或聲稱已執行操作。" + guide + "\nUser: " + text)
         reply = run([home / ".local/bin/hermes", "chat", "-Q", "--oneshot",
                      "--query-file", "prompt", "--toolsets", "clarify",
                      "--max-turns", "1"], timeout=45).decode().strip()
+        xixi_meeting.propose(reply)
     if not reply or len(reply) > 1500:
         raise ValueError()
     mark(44, "tts")

@@ -34,11 +34,24 @@ int main(void)
     assert(!sample(true, false, 4));
     assert(sample(true, true, 80) == KEY_PTT_DOWN);
     assert(sample(false, false, 3) == KEY_PTT_UP);
-    // Two taps trigger settings only on release, and never record.
+    // Two taps wait for the third press, and never record.
     assert(!sample(false, true, 4));
     assert(!sample(false, false, 4));
     assert(!sample(false, true, 4));
-    assert(sample(false, false, 4) == KEY_SETTINGS);
+    assert(!sample(false, false, 4));
+    assert(sample(false, false, 14) == KEY_SETTINGS);
+    for (int full=0;full<2;full++) {
+        for (int i=0;i<2;i++) {
+            assert(!sample(false,true,4));
+            assert(!sample(false,false,4));
+        }
+        assert(!sample(false,true,168)); // 4.98 s after debounce
+        if (full) {
+            assert(sample(false,true,1)==KEY_MEETING);
+            assert(!sample(false,true,80));
+        }
+        assert(!sample(false,false,20));
+    }
     // A single tap expires. Holding the next press is ordinary PTT.
     assert(!sample(false, true, 3));
     assert(!sample(false, false, 15));

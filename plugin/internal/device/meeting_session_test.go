@@ -38,8 +38,14 @@ if [ -n "${XIXI_COMPLETED_MEETING:-}" ]; then
     printf x >> "$XIXI_COMPLETED_MEETING/accepted"
     exit 0
 fi
-test "$XIXI_MEETING_ALLOWED" = 1
-test "$(head -c 1)" = M
+test "$XIXI_MEETING_ALLOWED" = 0
+case "$(head -c 1)" in
+ R) printf 'XIC1\002'; exit 52;;
+ P) printf 'XIC1\004'; exit 52;;
+ T) printf 'XIC1\007'; exit 52;;
+ M) ;;
+ *) exit 1;;
+esac
 printf XIM1
 exit 49
 `), 0700); err != nil {
@@ -67,7 +73,7 @@ exit 49
 	mac := hmac.New(sha256.New, key)
 	mac.Write(peer.expectTest(t, sessKindChallenge).Payload)
 	peer.sendTest(t, sessKindAuth, 0, mac.Sum(nil))
-	if (peer.expectTest(t, sessKindReady).Flags&32 != 0) != (enable && capabilities == 42) {
+	if (peer.expectTest(t, sessKindReady).Flags&buttonMeetingCap != 0) != (enable && capabilities&74 == 74) {
 		t.Fatal("missing mode negotiation")
 	}
 	return peer
@@ -96,8 +102,8 @@ func TestMeetingLifecycle(t *testing.T) {
 	for _, which := range []string{"complete", "disconnect", "abort", "empty"} {
 		t.Run(which, func(t *testing.T) {
 			root := t.TempDir()
-			c := modePeer(t, root, true, 42)
-			c.talkTest(t, 0, 'M')
+			c := modePeer(t, root, true, 74)
+			c.sendTest(t, sessKindMode, 0, []byte{1})
 			if !bytes.Equal(c.expectTest(t, sessKindMode).Payload, []byte{1}) {
 				t.Fatal("expected REC")
 			}
@@ -158,9 +164,13 @@ func TestRejectMeetingWithoutOptIn(t *testing.T) {
 	for _, tc := range []struct {
 		enable bool
 		caps   uint16
-	}{{false, 42}, {true, 10}} {
+	}{{false, 74}, {true, 10}, {true, 42}} {
 		root := t.TempDir()
 		c := modePeer(t, root, tc.enable, tc.caps)
+		c.sendTest(t, sessKindMode, 0, []byte{1})
+		if c.expectTest(t, sessKindDone).Flags != 0x801 {
+			t.Fatal("accepted unnegotiated start")
+		}
 		c.sendTest(t, sessKindMeeting, 0, []byte{1, 2})
 		if c.expectTest(t, sessKindDone).Flags != 0x801 {
 			t.Fatal("accepted unsolicited recording")
@@ -168,5 +178,43 @@ func TestRejectMeetingWithoutOptIn(t *testing.T) {
 		if entries, err := os.ReadDir(root); err != nil || len(entries) > 0 {
 			t.Fatal("unexpected files")
 		}
+	}
+}
+
+func TestMeetingCannotStartFromAdapter(t *testing.T) {
+	root := t.TempDir()
+	c := modePeer(t, root, true, 74)
+	c.talkTest(t, 0, 'M') // Simulate legacy adapter returning XIM1 and exit 49.
+	c.expectTest(t, sessKindDone)
+	for _, p := range [][]byte{nil, {0}, {1, 0}} {
+		c.sendTest(t, sessKindMode, 0, p)
+		c.expectTest(t, sessKindDone)
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) > 0 {
+		t.Fatal("unexpected recording")
+	}
+}
+
+func TestProposalsRequireDeviceConfirmation(t *testing.T) {
+	root := t.TempDir()
+	c := modePeer(t, root, true, 202)
+	c.talkTest(t, 0, 'R')
+	if c.expectTest(t, sessKindDone).Flags != 0x801 {
+		t.Fatal("voice ignored buttons-only")
+	}
+	c.talkTest(t, 1, 'R')
+	if !bytes.Equal(c.expectTest(t, sessKindMode).Payload, []byte{2}) {
+		t.Fatal("expected a proposal")
+	}
+	c.talkTest(t, 0, 'P')
+	if !bytes.Equal(c.expectTest(t, sessKindMode).Payload, []byte{4}) {
+		t.Fatal("expected a settings prompt")
+	}
+	c.talkTest(t, 3, 'T')
+	if c.expectTest(t, sessKindDone).Flags != 0x801 {
+		t.Fatal("translation is not ready")
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) > 0 {
+		t.Fatal("a proposal must not record")
 	}
 }

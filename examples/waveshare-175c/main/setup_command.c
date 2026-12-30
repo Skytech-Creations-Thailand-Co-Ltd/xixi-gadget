@@ -1,3 +1,4 @@
+#include "mode_settings.h"
 /*
  * File: examples/waveshare-175c/main/setup_command.c
  *
@@ -66,7 +67,7 @@ static const char *const setup_capabilities[] = {
     "j26.status", "j26.pair", "audio.select",
 #endif
     "wifi.join",
-    "wifi.list",
+    "wifi.list", "modes.get", "modes.set",
     "wifi.forget",
     "pet.list","pet.select","pet.slots","pet.begin","pet.write","pet.commit","pet.cancel",
     "wifi.scan",
@@ -553,6 +554,22 @@ bool setup_command(const char *request, char *reply, size_t size)
         bool ok=setup_get_string(root,"confirm",&confirmation) && !strcmp(confirmation,"forget") &&
                 setup_get_string(root,"ssid",&ssid) && wifi_forget(ssid);
         out=(setup_op_result_t){ok?cJSON_CreateObject():NULL,SETUP_CODE_FAILED,"Could not forget Wi-Fi"};
+    } else if (!strcmp(op,"modes.get") || !strcmp(op,"modes.set")) {
+        bool valid=true;
+        if (!strcmp(op,"modes.set")) {
+            const char *mode=NULL;
+            const cJSON *voice=cJSON_GetObjectItemCaseSensitive(root,"voice");
+            valid=setup_get_string(root,"mode",&mode) && cJSON_IsBool(voice) &&
+                (!strcmp(mode,"meeting") || !strcmp(mode,"translation")) &&
+                og_board_mode_save(!strcmp(mode,"translation"),cJSON_IsTrue(voice));
+        }
+        cJSON *result=valid ? cJSON_CreateObject() : NULL;
+        if (result) {
+            uint8_t flags=og_board_mode_flags();
+            cJSON_AddBoolToObject(result,"meeting",(flags&1)!=0);
+            cJSON_AddBoolToObject(result,"translation",(flags&2)!=0);
+        }
+        out=(setup_op_result_t){result,SETUP_CODE_FAILED,"Cannot update activation settings"};
     } else if (strcmp(op, "wifi.list") == 0) {
         out = setup_op_wifi_list();
     } else if (strcmp(op, "wifi.scan") == 0) {

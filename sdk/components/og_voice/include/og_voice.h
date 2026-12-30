@@ -7,3 +7,6 @@ void og_voice_button(bool);
 // The profile owns persistent settings. A mode remains local to one WSS session.
 bool og_voice_mode_active(void);
 bool og_voice_double_press(void);
+void og_voice_request_meeting(void);
+bool og_voice_confirming(void);
+void og_voice_confirm(void);

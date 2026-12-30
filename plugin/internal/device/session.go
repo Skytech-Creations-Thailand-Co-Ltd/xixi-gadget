@@ -55,7 +55,8 @@ var (
 // voiceSessionIO serializes writes and tracks the sequence numbers of both
 // directions.
 type voiceSessionIO struct {
-	enabled                      bool
+	enabled, controls            bool
+	triggers                     uint16
 	meeting                      *meetingStore
 	lastAudio                    time.Time
 	buffered, volume, batch, ima bool
@@ -170,9 +171,21 @@ func (s *voiceSessionIO) runVoice(ctx context.Context, v *voiceCommand, pcm []by
 	if v.processing.Load() {
 		return s.modeError(13)
 	}
-	out, err := v.run(ctx, pcm, s.volume, s.enabled)
-	if errors.Is(err, errMode) {
-		return s.startMeeting()
+	out, err := v.run(ctx, pcm, s.volume, s.enabled, s.controls, s.triggers)
+	if errors.Is(err, errModeProposal) {
+		if !s.controls || len(out) != 1 {
+			return s.modeError(8)
+		}
+		switch out[0] {
+		case 2:
+			if !s.enabled || s.triggers&1 == 0 {
+				return s.modeError(8)
+			}
+		case 3, 4, 5, 6: // preference changes also require a physical confirmation
+		default:
+			return s.modeError(8) // translation audio is not implemented
+		}
+		return s.write(sessKindMode, 0, out)
 	}
 	if s.volume && errors.Is(err, errVolume) {
 		return s.write(sessKindVolume, 0, out)
@@ -272,7 +285,8 @@ func serveSession(ctx context.Context, c *websocket.Conn, key []byte, v *voiceCo
 	s.batch = s.buffered && f.Flags&8 != 0
 	s.ima = s.batch && f.Flags&16 != 0
 
-	s.enabled = s.batch && f.Flags&32 != 0 && v != nil && os.Getenv("XIXI_MEETINGS") == "1"
+	s.controls = s.batch && f.Flags&128 != 0
+	s.enabled = s.batch && f.Flags&buttonMeetingCap != 0 && v != nil && os.Getenv("XIXI_MEETINGS") == "1"
 	defer func() {
 		if s.meeting != nil {
 			_ = s.meeting.finish(false)
@@ -318,8 +332,11 @@ func serveSession(ctx context.Context, c *websocket.Conn, key []byte, v *voiceCo
 	if s.batch {
 		negotiated = 8
 	}
+	if s.controls {
+		negotiated |= 128
+	}
 	if s.enabled {
-		negotiated |= 32
+		negotiated |= buttonMeetingCap
 	}
 	if err := s.write(sessKindReady, negotiated, nil); err != nil {
 		return err
@@ -349,6 +366,23 @@ func serveSession(ctx context.Context, c *websocket.Conn, key []byte, v *voiceCo
 			return errors.New("unexpected frame while recording")
 		}
 		switch f.Kind {
+		case sessKindMode:
+			// Only the authenticated physical gesture can initiate capture.
+			if !s.enabled || f.Flags != 0 || len(f.Payload) != 1 || f.Payload[0] != 1 {
+				if err := s.modeError(8); err != nil {
+					return err
+				}
+				continue
+			}
+			if v.processing.Load() {
+				if err := s.modeError(13); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := s.startMeeting(); err != nil {
+				return err
+			}
 		case sessKindMeeting:
 			if err := s.meetingFrame(f); err != nil {
 				return err
@@ -363,6 +397,10 @@ func serveSession(ctx context.Context, c *websocket.Conn, key []byte, v *voiceCo
 				return errors.New("invalid capability hint")
 			}
 		case sessKindPTTDown:
+			s.triggers = 0
+			if s.controls {
+				s.triggers = f.Flags & 3
+			}
 			pcm, err := s.capture(ctx)
 			// The capture deadline belongs only to the microphone stream.
 			// Clear it on release and cancel before waiting for another PTT.

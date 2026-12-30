@@ -2,7 +2,7 @@
 
 Copy this request to the agent on your macOS, Linux or Windows computer.
 
-> Use https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget and follow AGENT-SETUP.md and plugin/README.md. Check for an existing installation. Configure the headless Hub, one local agent, local ASR and TTS for this operating system, and verify the Tailscale route. Ask before opening a public gateway. Keep keys and Wi-Fi credentials in private local files and out of chat. Prepare the Waveshare firmware, my chosen pet and connection settings. Identify the board and ask before writing flash. Preserve an existing board's pairing and settings. Leave experimental [meeting mode](plugin/MEETINGS.md) disabled unless I explicitly request it. Verify a physical PTT turn and report any untested steps.
+> Use https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget and follow AGENT-SETUP.md, plugin/README.md and plugin/AGENT-GUIDE.md. Use the feature guide when answering gadget questions. Check for an existing installation. Configure the headless Hub, one local agent, local ASR and TTS for this operating system, and verify the Tailscale route. Ask before opening a public gateway. Keep keys and Wi-Fi credentials in private local files and out of chat. Prepare the Waveshare firmware, my chosen pet and connection settings. Identify the board and ask before writing flash. Preserve an existing board's pairing and settings. Leave experimental [meeting mode](plugin/MEETINGS.md) disabled unless I explicitly request it. Verify a physical PTT turn and report any untested steps.
 
 ## Desktop Hub
 

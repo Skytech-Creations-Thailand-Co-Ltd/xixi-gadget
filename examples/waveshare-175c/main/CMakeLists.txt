@@ -5,7 +5,7 @@ if(J26_COMPONENT)
 endif()
 idf_component_register(
     WHOLE_ARCHIVE
-    SRCS "main.c" "lcd_buffers.c" "ui.c" "setup_command.c" "setup_ble.c" "wifi_store.c" ${headset_src}
+    SRCS "main.c" "mode_settings.c" "lcd_buffers.c" "ui.c" "setup_command.c" "setup_ble.c" "wifi_store.c" ${headset_src}
     INCLUDE_DIRS "."
     REQUIRES ${headset_dep} og_profile og_protocol og_board_waveshare_175c esp_system mbedtls lvgl og_voice bt nvs_flash esp_wifi esp_netif esp_event json esp_timer esp_app_format
 )

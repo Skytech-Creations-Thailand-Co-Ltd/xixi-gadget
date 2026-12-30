@@ -1,3 +1,4 @@
+#include "mode_settings.h"
 #include "ui.h"
 #include "wifi_store.h"
 #include "pet_view.h"
@@ -22,7 +23,7 @@ static const char *TAG = "og-ui";
 static bool ui_lock(void);
 static void ui_unlock(void);
 static lv_obj_t *s_home;
-static lv_obj_t *s_settings;
+static lv_obj_t *s_settings, *mode_page, *mode_buttons[2], *mode_hint;
 static lv_obj_t *s_pet_value;
 static lv_obj_t *s_bubble;
 static lv_obj_t *s_status;
@@ -191,6 +192,7 @@ cJSON *gadget_pet_reply(const char *id)
 
 static void show_home(lv_event_t *event) {
     (void)event;
+    if (mode_page) lv_obj_set_hidden(mode_page,true);
     lv_obj_set_hidden(s_settings, true);
     lv_obj_set_hidden(s_home, false);
 }
@@ -547,9 +549,71 @@ static void update_links(bool wifi)
     lv_obj_set_style_text_color(s_hub_link, color(flags == 3 ? 0x54E59B : 0xFF6868), LV_PART_MAIN);
 }
 
+static void ui_set_text(lv_obj_t *,const char *);
+static void refresh_modes(void)
+{
+    if (!mode_page || lv_obj_is_hidden(mode_page)) return;
+    uint8_t flags=og_board_mode_flags();
+    for (unsigned i=0;i<2;i++) {
+        bool voice=(flags & (1u<<i))!=0;
+        ui_set_text(lv_obj_get_child(mode_buttons[i],0),voice?"Buttons + voice":"Buttons only");
+        lv_obj_set_style_bg_color(mode_buttons[i],color(voice?0x156053:0x14243A),0);
+    }
+}
+
+static void toggle_mode(lv_event_t *e)
+{
+    unsigned i=lv_event_get_target(e)==mode_buttons[1];
+    bool ok=og_board_mode_save(i,!(og_board_mode_flags() & (1u<<i)));
+    ui_set_text(mode_hint,ok?"Saved on gadget":"Could not save");
+    refresh_modes();
+}
+
+static void open_modes(lv_event_t *e)
+{
+    (void)e;
+    lv_obj_set_hidden(mode_page,false);
+    lv_obj_move_foreground(mode_page);
+    ui_set_text(mode_hint,"Tap a setting to change it");
+    refresh_modes();
+}
+
+static void close_modes(lv_event_t *e)
+{
+    (void)e;
+    lv_obj_set_hidden(mode_page,true);
+}
+
+static void build_modes(void)
+{
+    lv_obj_t *open=make_action(s_settings,"MODES",open_modes);
+    lv_obj_set_size(open,88,38);
+    lv_obj_set_pos(open,290,66);
+    mode_page=lv_obj_create(s_settings);
+    style_panel(mode_page,0x050B18,0);
+    lv_obj_set_size(mode_page,466,466);
+    lv_obj_set_pos(mode_page,0,0);
+    lv_obj_set_hidden(mode_page,true);
+    lv_obj_align(make_label(mode_page,"MODE CONTROLS",0xffffff,&lv_font_montserrat_14),LV_ALIGN_TOP_MID,0,44);
+    mode_hint=make_label(mode_page,"",0xAFC0D9,&lv_font_montserrat_14);
+    lv_obj_align(mode_hint,LV_ALIGN_TOP_MID,0,74);
+    for (unsigned i=0;i<2;i++) {
+        lv_obj_t *title=make_label(mode_page,i?"Translation (in development)":"Meeting",0x77F0D9,&lv_font_montserrat_14);
+        lv_obj_align(title,LV_ALIGN_TOP_MID,0,112+i*112);
+        mode_buttons[i]=make_action(mode_page,"Buttons only",toggle_mode);
+        lv_obj_set_size(mode_buttons[i],270,52);
+        lv_obj_align(mode_buttons[i],LV_ALIGN_TOP_MID,0,138+i*112);
+    }
+    lv_obj_align(make_label(mode_page,"Voice requests need a button tap",0xAFC0D9,&lv_font_montserrat_14),LV_ALIGN_TOP_MID,0,324);
+    lv_obj_t *back=make_action(mode_page,"BACK",close_modes);
+    lv_obj_set_size(back,116,44);
+    lv_obj_align(back,LV_ALIGN_TOP_MID,0,364);
+}
+
 static void settings_tick(lv_timer_t *timer)
 {
     (void)timer;
+    refresh_modes();
     update_links(setup_wifi_online());
     refresh_repair();
     if (check_bond_at_boot && setup_ble_ready() && setup_ble_boot_bonds() >= 0) {
@@ -648,6 +712,7 @@ static void build_settings(lv_obj_t *root) {
 #endif
     lv_obj_t *setup = make_action(s_settings, paired_before ? "App connect" : "Phone setup", phone_setup);
     s_setup_button=setup;
+    build_modes();
     lv_timer_create(settings_tick,500,NULL);
     reset_button=make_action(s_settings,"Reset pairing",ask_reset);
     lv_obj_set_size(reset_button,144,44);
@@ -811,6 +876,13 @@ static const ui_state_map_t s_states[] = {
     { "connecting", "Connecting", "Hub link", 2, false },
     { "ready",      "Ready",      "Hub up",   0, false },
     { "listening",  "Listening",  "Hub live", 2, false },
+    { "confirm_rec", "Start meeting?", "Hub live", 1, false },
+    { "confirm_m0", "Meeting: buttons only?", "Hub live", 1, false },
+    { "confirm_m1", "Meeting: add voice?", "Hub live", 1, false },
+    { "confirm_t0", "Translate: buttons only?", "Hub live", 1, false },
+    { "confirm_t1", "Translate: add voice?", "Hub live", 1, false },
+    { "modes_saved", "Mode saved", "Hub live", 1, false },
+    { "requesting", "Starting meeting...", "Hub live", 3, false },
     { "meeting", "REC  Meeting", "Hub live", 2, false },
     { "saving", "Saving meeting...", "Hub live", 3, false },
     { "mode_error", "Mode unavailable", "Hub live", 4, false },
@@ -850,12 +922,13 @@ static const ui_state_map_t * ui_state_lookup(const char * state)
 /* ---- progress (reply bar) : visible only while speaking ------------------ */
 void gadget_ui_connection(bool wifi, const char * state)
 {
+    bool confirm=state && !strncmp(state,"confirm_",8);
     bool meeting=state && !strcmp(state,"meeting");
     bool volume=(state && !strncmp(state, "Volume ", 7));
     const ui_state_map_t * map = ui_state_lookup(volume ? "ready" : state);
 
     if (!ui_lock()) return;
-    if (meeting) {
+    if (meeting || confirm) {
         if (screen_off) power_locked(false);
         show_home(NULL);
     }
@@ -865,7 +938,7 @@ void gadget_ui_connection(bool wifi, const char * state)
                  strcmp(map->key, "link_error") && strcmp(map->key, "error");
     update_links(wifi);
     ui_set_text(s_bubble, volume ? state : map->hint);           /* short state hint */
-    ui_set_text(s_status, meeting ? "Double press to stop" : map->pet == 2 && wifi ? "Hold to talk, release to send" : "Hold PTT to talk");  /* physical PTT instruction */
+    ui_set_text(s_status, confirm ? "Tap lower key to confirm (10s)" : meeting ? "Double press to stop" : map->pet == 2 && wifi ? "Hold to talk, release to send" : "Hold PTT to talk");  /* physical PTT instruction */
 
     if (!map->speaking) {
         ui_show(s_reply_bar, false);

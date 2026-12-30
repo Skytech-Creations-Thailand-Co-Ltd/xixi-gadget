@@ -41,6 +41,7 @@ static int tx_bytes, exits, failed_exit;
 static bool tx_error;
 static int last_kind, sends;
 static int og_tx(int k,int f,const void *p,int n) {
+    if (k==27) { assert(n==1 && *(const uint8_t*)p==1); return 0; }
     if (k<=25) {
         last_kind=k; sends++;
         if (k==17) assert(n==640 && ((const uint8_t*)p)[0]==42);
@@ -57,7 +58,15 @@ static int og_tx(int k,int f,const void *p,int n) {
     }
     return 0;
 }
+static int64_t now_us;
+static int64_t esp_timer_get_time(void) {return now_us;}
 #include "../../../sdk/components/og_voice/voice_modes.inc"
+static uint8_t prefs;
+uint8_t og_board_mode_flags(void) {return prefs;}
+bool og_board_mode_save(unsigned index,bool value) {
+    prefs=(prefs&~(1u<<index))|((unsigned)value<<index);
+    return true;
+}
 bool og_board_recording_visible(void) {return visible;}
 static int start(void *ctx,og_audio_format_t *fmt) {
     assert(visible && fmt->rate==16000 && fmt->channels==1);
@@ -86,7 +95,11 @@ static void simulate(bool display,bool full,bool dropped) {
     og_frame_view_t begin={(const uint8_t*)"\1",1}, done={(const uint8_t*)"\0",1};
     mode_frame(&begin);
     assert(mode==MODE_IDLE && !og_voice_double_press());
-    mode_pending=true;
+    g_ctx.ready=true;
+    og_voice_request_meeting();
+    assert(!g_ctx.ready && button_request && !mode_pending);
+    poll_meeting_request(100);
+    assert(mode_pending && mode==MODE_IDLE);
     mode_frame(&begin);
     assert(mode==MODE_MEETING);
     record_meeting();
@@ -127,6 +140,38 @@ int main(void) {
     send_audio_packet(&sent[0]); assert(sends==5);
     overflow=true;
     assert(!enqueue_ptt(session_id,17,pcm,sizeof(pcm)));
+    g_ctx.ready=true;
+    og_voice_request_meeting();
+    assert(!button_request && g_ctx.ready);
+    mode_support=true;
+    og_voice_request_meeting();
+    poll_meeting_request(0);
+    poll_meeting_request(5000000);
+    assert(!mode_pending && g_ctx.ready && failed_exit);
+    og_frame_view_t late={(const uint8_t*)"\1",1};
+    mode_frame(&late);
+    assert(mode==MODE_IDLE);
+    controls_supported=true;
+    og_frame_view_t offer={(const uint8_t*)"\2",1};
+    g_ctx.ready=false; awaiting_proposal=true;
+    mode_frame(&offer);
+    assert(!proposal && g_ctx.ready); // buttons only
+    for (unsigned a=3;a<=6;a++) {
+        uint8_t byte=a;
+        og_frame_view_t preference={&byte,1};
+        g_ctx.ready=false; awaiting_proposal=true;
+        mode_frame(&preference);
+        assert(proposal==a && !button_request);
+        og_voice_confirm();
+        assert(g_ctx.ready && !proposal);
+    }
+    assert(prefs==3);
+    awaiting_proposal=true; g_ctx.ready=false; mode_frame(&offer);
+    assert(og_voice_confirming() && !button_request && !mode_pending);
+    poll_meeting_request(10000000);
+    og_voice_confirm(); assert(!button_request && g_ctx.ready);
+    awaiting_proposal=true; g_ctx.ready=false; mode_frame(&offer);
+    og_voice_confirm(); assert(button_request && !g_ctx.ready);
     simulate(true,false,false);
     simulate(false,false,false);
     simulate(true,true,false);

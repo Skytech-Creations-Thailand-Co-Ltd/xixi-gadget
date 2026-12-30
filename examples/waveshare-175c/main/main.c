@@ -209,11 +209,26 @@ void app_main(void) {
     setup_ble_init(gadget_ui_code);
 
     power_keys_t keys = {0};
+    bool confirm_key=false;
     while (true) {
         uint32_t pressed = 0;
         if (profile->ops->read_buttons(profile->driver_ctx, &pressed, 0) == OG_OK) {
+            bool was_pressed=keys.pressed;
             unsigned edges = power_keys_step(&keys, pressed & BUTTON_MASK_POWER,
                                              pressed & BUTTON_MASK_PTT, esp_timer_get_time());
+            if (!was_pressed && keys.pressed && og_voice_confirming()) confirm_key=true;
+            if (confirm_key) {
+                edges &= ~(KEY_SETTINGS | KEY_MEETING | KEY_PTT_DOWN | KEY_PTT_UP);
+                keys.tap_until=keys.double_until=0;
+                if (!keys.pressed) {
+                    if (esp_timer_get_time()-keys.press_at < 800000 && !(pressed & BUTTON_MASK_POWER))
+                        og_voice_confirm();
+                    confirm_key=false;
+                }
+            }
+            // During a meeting the second release stops capture immediately.
+            if (keys.double_until && og_voice_double_press()) keys.double_until=0;
+            if (edges & KEY_MEETING) og_voice_request_meeting();
             if ((edges & KEY_SETTINGS) && !og_voice_double_press()) gadget_ui_settings();
             if (edges & KEY_PTT_DOWN) {
                 ESP_LOGI(TAG, "function down");

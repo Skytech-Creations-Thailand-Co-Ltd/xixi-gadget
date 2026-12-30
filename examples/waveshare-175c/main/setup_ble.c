@@ -163,7 +163,7 @@ bool setup_repair_decide(bool approve) {
     return ok;
 }
 static atomic_bool s_reply_subscribed;
-static bool s_event_subscribed;
+static atomic_bool s_event_subscribed;
 static uint16_t s_reply_handle;
 static uint16_t s_event_handle;
 
@@ -352,6 +352,18 @@ static bool setup_ble_link_authorized(uint16_t conn_handle)
         return false;   /* the link is already gone */
     }
     return s_window_open && !s_close_requested && !s_window_expired && conn.sec_state.authenticated && conn.sec_state.encrypted && conn.sec_state.key_size==16;
+}
+
+// Fits the 20-byte notification payload even before an MTU exchange.
+void setup_ble_mode_changed(unsigned flags)
+{
+    uint16_t h=s_conn_handle;
+    if (!s_event_subscribed || !setup_ble_link_authorized(h)) return;
+    char msg[21];
+    int n=snprintf(msg,sizeof(msg),"{\"type\":\"mx\",\"v\":%u}",flags&3u);
+    if (n<=0 || n>20) return;
+    struct os_mbuf *om=ble_hs_mbuf_from_flat(msg,n);
+    if (om) (void)ble_gatts_notify_custom(h,s_event_handle,om);
 }
 
 static void setup_ble_send_reply(const char *text, uint16_t len, unsigned session)
@@ -751,7 +763,7 @@ static int setup_ble_gap_event(struct ble_gap_event *event, void *arg)
                 }
             }
         } else if (event->subscribe.attr_handle == s_event_handle) {
-            s_event_subscribed = true;
+            s_event_subscribed = event->subscribe.cur_notify != 0;
         }
         break;
 

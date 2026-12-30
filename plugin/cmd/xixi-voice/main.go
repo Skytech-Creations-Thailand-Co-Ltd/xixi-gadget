@@ -11,7 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+
 	"runtime"
 	"strings"
 	"time"
@@ -199,7 +199,12 @@ func ask(ctx context.Context, c config, dir, text string) (string, int) {
 	if c.mode == "hermes" {
 		prompt := text
 		if !c.notes {
-			prompt = "Give a brief spoken reply in the speaker's language. Answer only. Do not use tools or take actions.\n" + text
+			guide := "Meeting recording is unavailable on this connection. Never claim to have started it."
+			if os.Getenv("XIXI_BUTTON_MEETINGS") == "1" {
+				guide = "If the user mentions an upcoming meeting or asks to record, explain briefly in their language: tap the lower button twice, then hold the third press for five seconds until red REC appears. Double-tap to stop. Speech cannot start a recording. Never claim recording has started."
+			}
+			guide += modeGuide()
+			prompt = "Give a brief spoken reply in the speaker's language. Answer only. Do not use tools or take actions. " + guide + "\nUser: " + text
 		}
 		if os.WriteFile(filepath.Join(dir, "prompt"), []byte(prompt), 0600) != nil {
 			return "", agentFailure
@@ -251,13 +256,6 @@ func synthesize(ctx context.Context, c config, dir, reply string) []byte {
 	return read(filepath.Join(dir, "output.pcm"), maxOutput)
 }
 
-var meetingPattern = regexp.MustCompile("^(?:(?:(?:而家|現在|现在|依家)(?:要|開始|开始|準備|准备)?|準備|准备)(?:開會|开会)|(?:進入|进入|啟動|启动|開啟|开启)(?:會議|会议)(?:功能|模式)|startmeeting|startthemeeting|entermeetingmode)$")
-
-func meetingRequest(text string) bool {
-	text = strings.ToLower(strings.Trim(text, " .!。！"))
-	return meetingPattern.MatchString(strings.NewReplacer(" ", "", ",", "", "，", "", "\n", "", "\t", "").Replace(text))
-}
-
 func turn(ctx context.Context, c config, r io.Reader, w io.Writer) int {
 	pcm, err := io.ReadAll(io.LimitReader(r, maxInput+1))
 	if err != nil || len(pcm) < 3200 || len(pcm) > maxInput || len(pcm)%2 != 0 {
@@ -275,18 +273,18 @@ func turn(ctx context.Context, c config, r io.Reader, w io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	if meetingRequest(text) {
-		if os.Getenv("XIXI_MEETING_ALLOWED") != "1" {
-			return 51
-		}
-		if _, err := w.Write([]byte("XIM1")); err != nil {
-			return 45
-		}
-		return 49
-	}
 	reply, code := ask(ctx, c, dir, text)
 	if code != 0 {
 		return code
+	}
+	if code, ok := modeCommands[reply]; ok {
+		if os.Getenv("XIXI_MODE_CONTROLS") != "1" {
+			return 51
+		}
+		if _, err := w.Write(append([]byte("XIC1"), code)); err != nil {
+			return 45
+		}
+		return 52
 	}
 	out := synthesize(ctx, c, dir, reply)
 	if len(out) == 0 || len(out)%2 != 0 || len(out) > maxOutput {
@@ -339,3 +337,20 @@ func run() int {
 }
 
 func main() { os.Exit(run()) }
+
+// Only exact standalone agent replies can propose actions. ASR input is never parsed.
+var modeCommands = map[string]byte{
+	"XIXI/1 MEETING START": 2, "XIXI/1 MEETING BUTTON": 3, "XIXI/1 MEETING BOTH": 4,
+	"XIXI/1 TRANSLATION BUTTON": 5, "XIXI/1 TRANSLATION BOTH": 6, "XIXI/1 TRANSLATION START": 7,
+}
+
+func modeGuide() string {
+	if os.Getenv("XIXI_MODE_CONTROLS") != "1" {
+		return ""
+	}
+	g := " Translation audio is in development. Only for an explicit request to change an activation setting return exactly XIXI/1 <MEETING or TRANSLATION> <BUTTON or BOTH>. BUTTON means buttons only, BOTH adds voice. Never output a command for quoted, hypothetical, negative or future requests."
+	if os.Getenv("XIXI_BUTTON_MEETINGS") == "1" && os.Getenv("XIXI_MEETING_VOICE") == "1" {
+		g += " Only for an explicit request to start recording right now, return exactly XIXI/1 MEETING START to request one button confirmation. An upcoming meeting needs instructions only."
+	}
+	return g
+}

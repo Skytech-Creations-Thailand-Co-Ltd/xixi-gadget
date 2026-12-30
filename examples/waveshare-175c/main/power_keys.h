@@ -22,7 +22,7 @@
  *   - held for 2 s or more       -> KEY_SLEEP  (reported on release)
  *
  * Lower key (PTT):
- *   - double tap -> settings, hold -> PTT. The lower key never
+ *   - double tap -> settings, third press held 5 s -> meeting, hold -> PTT. The lower key never
  *     toggles or sleeps the device, it only reports edges.
  *
  * A key that is already down when the state is initialised -- a hold at boot
@@ -39,6 +39,7 @@
 #include <stdint.h>
 
 /* Events reported by power_keys_step(). */
+#define KEY_MEETING (1u << 5)
 #define KEY_SETTINGS (1u << 4)
 #define KEY_TOGGLE   (1u << 0) /* power released in less than 2 s   */
 #define KEY_SLEEP    (1u << 1) /* power released after 2 s or more  */
@@ -78,7 +79,8 @@ typedef struct {
     /* lower key: behaviour */
     bool    ptt_armed;       /* a released level was seen: presses count */
     int64_t press_at, tap_until;
-    bool pressed, second;
+    bool pressed, second, third, consumed;
+    int64_t double_until;
     bool    ptt_down;        /* a KEY_PTT_DOWN has been reported      */
     /* both keys */
     bool    ptt_overlap;     /* PTT used while a counted power press was held */
@@ -125,6 +127,12 @@ static inline unsigned power_keys_step(power_keys_t *k, bool power, bool ptt,
 {
     unsigned events = 0u;
 
+    // Leave a short window after the second release for a third press.
+    if (k->double_until && now_us > k->double_until &&
+        !(ptt && k->ptt_raw && k->ptt_change_us <= k->double_until)) {
+        k->double_until=0;
+        events |= KEY_SETTINGS;
+    }
     /* The lower key is evaluated first: a PTT event that matures in the same
      * poll as a power release still overlaps the power press and suppresses
      * the power action. */
@@ -135,7 +143,10 @@ static inline unsigned power_keys_step(power_keys_t *k, bool power, bool ptt,
             if (k->ptt_armed) {
                 k->pressed = true;
                 k->press_at = now_us;
-                k->second = k->tap_until && now_us <= k->tap_until;
+                k->third = k->double_until && k->ptt_change_us <= k->double_until;
+                k->double_until=0;
+                k->consumed=false;
+                k->second = k->tap_until && k->ptt_change_us <= k->tap_until;
                 k->tap_until = 0;
             }
             if (k->power_counted) {
@@ -147,8 +158,8 @@ static inline unsigned power_keys_step(power_keys_t *k, bool power, bool ptt,
                 events |= KEY_PTT_UP;
                 k->ptt_down = false;
             }
-            else if (k->pressed && !k->power_stable) {
-                if (k->second) events |= KEY_SETTINGS;
+            else if (k->pressed && !k->third && !k->power_stable) {
+                if (k->second) k->double_until = now_us + 350000;
                 else k->tap_until = now_us + 350000;
             }
             k->pressed = false;
@@ -156,7 +167,13 @@ static inline unsigned power_keys_step(power_keys_t *k, bool power, bool ptt,
         }
     }
 
-    if (k->pressed && !k->ptt_down && ptt && now_us - k->press_at >= 180000) {
+    if (k->pressed && k->third) {
+        if (power || k->power_stable) k->consumed=true;
+        if (!k->consumed && ptt && now_us-k->press_at >= 5000000) {
+            k->consumed=true;
+            events |= KEY_MEETING;
+        }
+    } else if (k->pressed && !k->ptt_down && ptt && now_us - k->press_at >= 180000) {
         k->ptt_down = true;
         events |= KEY_PTT_DOWN;
     }

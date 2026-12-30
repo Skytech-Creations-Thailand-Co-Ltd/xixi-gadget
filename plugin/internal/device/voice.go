@@ -32,6 +32,7 @@ var (
 	errVolume        = errors.New("device: speaker volume command")
 	errVoiceTimeout  = errors.New("device: voice command timed out")
 	errVoiceTooLarge = errors.New("device: voice command response is too large")
+	errModeProposal  = errors.New("device: physical confirmation required")
 	errVoiceFailed   = errors.New("device: voice command failed")
 )
 
@@ -72,14 +73,21 @@ func newVoiceCommand(path string) (*voiceCommand, error) {
 
 // run pipes the captured PCM through the adapter and returns the raw PCM
 // response. The command is started without arguments and without a shell.
-func (v *voiceCommand) run(ctx context.Context, pcm []byte, volume, meeting bool) ([]byte, error) {
+func (v *voiceCommand) run(ctx context.Context, pcm []byte, volume, buttonMeetings, controls bool, triggers uint16) ([]byte, error) {
 	runCtx, cancel := context.WithTimeout(ctx, VoiceTimeout)
 	defer cancel()
 
 	command := exec.CommandContext(runCtx, v.path)
-	command.Env = append(os.Environ(), "XIXI_MEETING_ALLOWED=0", "XIXI_COMPLETED_MEETING=")
-	if meeting {
-		command.Env = append(command.Env, "XIXI_MEETING_ALLOWED=1")
+	command.Env = append(os.Environ(), "XIXI_MEETING_ALLOWED=0", "XIXI_COMPLETED_MEETING=", "XIXI_BUTTON_MEETINGS=0")
+	if buttonMeetings {
+		command.Env = append(command.Env, "XIXI_BUTTON_MEETINGS=1")
+	}
+	for i, key := range []string{"XIXI_MEETING_VOICE", "XIXI_TRANSLATION_VOICE", "XIXI_MODE_CONTROLS"} {
+		value := "0"
+		if controls && (i == 2 || triggers&(1<<i) != 0) {
+			value = "1"
+		}
+		command.Env = append(command.Env, key+"="+value)
 	}
 	if volume {
 		command.Env = append(command.Env, "XIXI_GADGET_VOLUME=1")
@@ -128,8 +136,8 @@ func (v *voiceCommand) run(ctx context.Context, pcm []byte, volume, meeting bool
 		}
 		if err := v.wait(command, voiceExitGrace); err != nil {
 			var exit *exec.ExitError
-			if meeting && errors.As(err, &exit) && exit.ExitCode() == 49 && string(result.data) == "XIM1" {
-				return nil, errMode
+			if controls && errors.As(err, &exit) && exit.ExitCode() == 52 && len(result.data) == 5 && string(result.data[:4]) == "XIC1" {
+				return result.data[4:], errModeProposal
 			}
 			if volume && errors.As(err, &exit) && exit.ExitCode() == 48 &&
 				len(result.data) == 5 && string(result.data[:4]) == "XIV1" && result.data[4] <= 102 {

@@ -3,7 +3,7 @@ package device
 import (
 	"context"
 	"encoding/binary"
-	"errors"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +16,8 @@ const (
 	sessKindExit    Kind = 29
 )
 
-var errMode = errors.New("meeting request")
+// Bit 32 belonged to the speech-trigger prototype. Do not negotiate it.
+const buttonMeetingCap uint16 = 64
 
 func (s *voiceSessionIO) modeError(stage uint16) error {
 	return s.write(sessKindDone, stage<<8|1, nil)

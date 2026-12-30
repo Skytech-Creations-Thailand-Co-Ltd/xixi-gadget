@@ -87,7 +87,7 @@ their first OTA. Pet uploads are a separate operation.
 | Physical Gadget PTT | Current voice input. Uses the onboard microphone and speaker. |
 | [Ten original animated pets](sdk/assets/pets/README.md) | Included with source art, a renderer and a packer. Replace individual designs or build a custom catalog. |
 | [SC-J26 ESP32 SDK](https://github.com/Skychers/ows4gadget-esp32-sdk) | Under development in a separate repository. Earbud pairing, headset PTT and audio routing are outside this release. |
-| [Meeting mode](plugin/MEETINGS.md) | Experimental and off by default. Start with a PTT command, check for the red REC indicator and double-press the lower button to stop. |
+| [Meeting mode](plugin/MEETINGS.md) | Experimental and off by default. Tap the lower button twice, hold the third press for 5 seconds and check for red REC. Double-tap to stop. [Agent guide](plugin/AGENT-GUIDE.md) |
 | Two-way translation | Deferred until the new headset controls and separate audio paths are available. No translation mode in this build. |
 
 We opened xixi because the hardware, firmware and computer-side hub should be inspectable and adaptable by the people who use them. The reference build shows how a physical control, local voice services and an original pet interface can work together without a Skytech account or subscription backend. Skytech also builds hardware for other teams; see [tavindevices.com](https://tavindevices.com/) for our manufacturing work.

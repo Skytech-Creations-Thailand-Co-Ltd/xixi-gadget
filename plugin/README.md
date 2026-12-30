@@ -1,5 +1,8 @@
 # Gadget Connections Hub · installation guide for local agents
 
+Read the [feature and response guide](AGENT-GUIDE.md) before answering
+device questions. Configure custom agents to use it for spoken support.
+
 Give your local agent this request:
 
 > Install the headless Gadget Connections Hub from the xixi-gadget repository on this computer. Follow plugin/README.md, preserve existing devices and use only my selected local agent. First provide the verified WSS URL and a private local copy action for the device key. After I transfer them, verify a real push-to-talk exchange. Report any missing adapter or permission. Keep credentials out of chat and ask before exposing a public endpoint.
@@ -9,6 +12,10 @@ The hub runs on the owner's computer. One gadget sends audio after a physical PT
 **Developer preview.** Choose the [macOS adapter](macos/README.md) or the [Linux and Windows adapter](desktop.md). Speech models, language packs and the user's agent are installed separately. Verify a physical PTT exchange before reporting voice readiness.
 
 For the opt-in recording workflow see [Meeting mode](MEETINGS.md). Keep recording disabled during ordinary setup.
+When a user says “I have a meeting later”, explain the two taps and five-second
+third press. When they explicitly request recording now, check the
+[per-turn capability flags and commands](AGENT-GUIDE.md#agent-commands-for-the-current-ptt-turn).
+A voice proposal always requires a physical tap before recording.
 
 ## 1. Inspect the host before making changes
 

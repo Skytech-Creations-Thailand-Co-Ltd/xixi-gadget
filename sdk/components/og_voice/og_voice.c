@@ -337,6 +337,7 @@ static void og_capture_task(void *arg)
     (void)arg;
     for (;;) {
         if (!capturing) {
+            poll_meeting_request(esp_timer_get_time());
             if (mode == MODE_MEETING) {
                 record_meeting();
                 continue;
@@ -440,11 +441,10 @@ static void og_capture_task(void *arg)
                 if (epoch!=session_id) continue;
                 if (congested) g_ctx.mic_failed=true;
                 if (!g_ctx.mic_failed) og_set_state("thinking");
-                mode_pending = mode_support && mode==MODE_IDLE && !g_ctx.mic_failed;
                 if (congested) og_set_state("link_error");
                 if (!enqueue_ptt(epoch,g_ctx.mic_failed ? OG_K_CANCEL : OG_K_PTT_UP,NULL,0)) {
                     if (!g_ctx.mic_failed) enqueue_ptt(epoch,OG_K_CANCEL,NULL,0);
-                    mode_pending=false;
+                    awaiting_proposal=false; mode_pending=false;
                     og_set_state("link_error");
                 }
             }
@@ -471,13 +471,14 @@ static void og_handle_frame(const og_frame_view_t *v)
         mode_frame(v);
         break;
     case OG_K_READY:
-        mode_support = (v->flags & 32u)!=0;
+        controls_supported = (v->flags & 128u)!=0;
+        mode_support = (v->flags & 64u)!=0;
         g_ctx.batch = OG_BUFFERED && (v->flags & 8u) != 0;
         ESP_LOGI(TAG, "audio batch=%u", (unsigned)g_ctx.batch);
         g_ctx.ready=true; og_set_state("ready");
         break;
     case OG_K_VOLUME: {
-        mode_pending=false;
+        awaiting_proposal=false; mode_pending=false;
         if (g_ctx.ready || v->payload_length != 1 || !og_board_speaker_volume) break;
         int level = og_board_speaker_volume(v->payload[0]);
         g_ctx.ready = true;
@@ -491,7 +492,7 @@ static void og_handle_frame(const og_frame_view_t *v)
         break;
     }
     case OG_K_TURN_BEGIN:
-        mode_pending=false;
+        awaiting_proposal=false; mode_pending=false;
         if(v->payload_length!=4) return;
         g_ctx.total=((uint32_t)v->payload[0]<<24)|((uint32_t)v->payload[1]<<16)|(v->payload[2]<<8)|v->payload[3];
         g_ctx.played=0;
@@ -522,7 +523,7 @@ static void og_handle_frame(const og_frame_view_t *v)
             og_play_enqueue(v->payload + i, OG_PCM_BYTES);
         break;
     case OG_K_TURN_END:
-        mode_pending=false;
+        awaiting_proposal=false; mode_pending=false;
         if (v->flags & OG_FLAG_ERROR) {
             if (mode==MODE_MEETING || mode==MODE_STOPPING) {
                 mode=MODE_IDLE;
@@ -595,7 +596,7 @@ static void og_ws_event(void *arg, esp_event_base_t base, int32_t event_id, void
         g_ctx.tx_seq = g_ctx.rx_seq = 0;
         xSemaphoreGive(g_ctx.lock);
         og_set_state("connecting");
-        og_tx(OG_K_HELLO, (recording_queue ? 32u : 0u) | OG_BUFFERED | (g_ctx.compressed ? 16u : 0u) | (og_board_speaker_volume ? 4u : 0u), (const uint8_t *)g_ctx.profile_id,
+        og_tx(OG_K_HELLO, (recording_queue ? 192u : 0u) | OG_BUFFERED | (g_ctx.compressed ? 16u : 0u) | (og_board_speaker_volume ? 4u : 0u), (const uint8_t *)g_ctx.profile_id,
               (uint16_t)strlen(g_ctx.profile_id));      /* HELLO: raw UTF-8 profile id */
         break;
     case WEBSOCKET_EVENT_DISCONNECTED:
@@ -697,6 +698,10 @@ esp_err_t og_voice_start(const og_device_profile_t *profile, const char *wss_url
     esp_websocket_register_events(g_ctx.ws, WEBSOCKET_EVENT_ANY, og_ws_event, NULL);
 
     init_modes(audio_caps);
+#if CONFIG_SPIRAM
+    ESP_LOGI(TAG, "PSRAM free=%u largest=%u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+#endif
     if (xTaskCreateWithCaps(og_capture_task, "og_cap", 8192, NULL, 5, NULL, audio_caps) != pdPASS) {
         ESP_LOGE(TAG, "voice allocation failed at line %d", __LINE__);
         return ESP_ERR_NO_MEM;

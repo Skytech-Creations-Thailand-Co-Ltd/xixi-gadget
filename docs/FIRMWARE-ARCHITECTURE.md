@@ -22,3 +22,17 @@ divide the Hub input byte count by 32 to get milliseconds. A large mismatch
 indicates missing audio. Check `max_read` (milliseconds), `blocked` (queue
 failure), `peak` (absolute sample level) and `clips` (full-scale samples).
 These counters contain no audio or transcript.
+
+## Activation settings
+
+On the Waveshare display, double-tap the lower button and select **Modes**.
+Meeting and Translation each have an independent voice switch. Both default
+to buttons only. Translation saves the choice for future audio support.
+
+The authenticated BLE setup service advertises `modes.get` and `modes.set`.
+A compatible TavinConnects build reads them on connection and refresh.
+For example, send `{"id":"m1","op":"modes.set","mode":"meeting","voice":true}`.
+The result contains both booleans, `meeting` and `translation`. On a change
+the gadget also notifies subscribed clients with `{"type":"mx","v":1}`.
+The low two bits of `v` are meeting and translation, respectively.
+The saved gadget values are authoritative. Re-read after reconnecting.

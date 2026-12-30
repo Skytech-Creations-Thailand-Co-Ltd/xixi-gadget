@@ -11,11 +11,19 @@ summarize = runpy.run_path(str(Path(__file__).with_name("meeting-notes.py")))["s
 
 
 class MeetingTests(unittest.TestCase):
-    def test_exact_request(self):
-        for text in ("準備開會", "准备开会", "而家開會。", "依家開會", "现在开会", "進入會議功能", "Start the meeting!"):
-            self.assertTrue(xixi_meeting.requested(text))
-        for text in ("唔好開會", "準備魚", "唔好準備開會", "準備開會嗎？", "不要进入会议功能", "现在开会吗？", "When do we start meeting?"):
-            self.assertFalse(xixi_meeting.requested(text))
+    def test_mode_guidance_and_exact_commands(self):
+        with patch.dict(os.environ, {"XIXI_BUTTON_MEETINGS": "1", "XIXI_MODE_CONTROLS": "1",
+                                     "XIXI_MEETING_VOICE": "0"}):
+            self.assertIn("我等下要開會", xixi_meeting.guidance())
+            self.assertNotIn("MEETING START", xixi_meeting.guidance())
+            os.environ["XIXI_MEETING_VOICE"] = "1"
+            self.assertIn("MEETING START", xixi_meeting.guidance())
+            self.assertIsNone(xixi_meeting.propose("我等下要開會"))
+            self.assertIsNone(xixi_meeting.propose("Example XIXI/1 MEETING START"))
+            with patch("sys.stdout") as out, self.assertRaises(SystemExit) as code:
+                xixi_meeting.propose("XIXI/1 MEETING START")
+            self.assertEqual(code.exception.code, 52)
+            out.buffer.write.assert_called_once_with(b"XIC1\x02")
 
     def test_user_style_and_long_meeting(self):
         with TemporaryDirectory() as tmp:

@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 			b, _ := io.ReadAll(os.Stdin)
 			text = string(b)
 		}
-		if !strings.Contains(text, "hello & 世界") {
+		if !strings.Contains(text, "hello & 世界") && !strings.Contains(text, "現在開會") {
 			os.Exit(92)
 		}
 		switch os.Getenv("XIXI_TEST_FAIL") {
@@ -216,31 +216,12 @@ func TestWindowsSpeech(t *testing.T) {
 	}
 }
 
-func TestMeetingPhrases(t *testing.T) {
-	for _, s := range []string{"準備開會", "准备开会", "而家開會。", "现在开会", "進入會議功能", "Start the meeting!"} {
-		if !meetingRequest(s) {
-			t.Fatal("missed request")
-		}
-	}
-	for _, s := range []string{"現在開會嗎？", "準備魚", "唔好準備開會", "準備開會嗎？", "不要进入会议功能", "Don't start meeting", "When do we start meeting?"} {
-		if meetingRequest(s) {
-			t.Fatal("false start")
-		}
-	}
-}
-
-func TestMeetingGate(t *testing.T) {
+func TestMeetingPhraseIsOrdinarySpeech(t *testing.T) {
 	c := fake(t)
 	t.Setenv("XIXI_TEST_FAIL", "meeting")
-	for _, allow := range []string{"0", "1"} {
-		t.Setenv("XIXI_MEETING_ALLOWED", allow)
-		var output bytes.Buffer
-		code := turn(context.Background(), c, bytes.NewReader(make([]byte, 3200)), &output)
-		if allow == "0" && (code != 51 || output.Len() != 0) {
-			t.Fatal("disabled meeting accepted")
-		}
-		if allow == "1" && (code != 49 || output.String() != "XIM1") {
-			t.Fatal("missing start request")
-		}
+	t.Setenv("XIXI_MEETING_ALLOWED", "1")
+	var output bytes.Buffer
+	if code := turn(context.Background(), c, bytes.NewReader(make([]byte, 3200)), &output); code != 0 || output.Len() < 640 {
+		t.Fatalf("expected ordinary PTT, code %d", code)
 	}
 }

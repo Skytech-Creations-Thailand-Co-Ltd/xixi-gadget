@@ -7,9 +7,8 @@ the files will be removed. The Hub does not delete old sessions.
 
 ```mermaid
 flowchart TD
-    P["Hold PTT and say Start meeting"] --> A["Local speech recognition"]
-    A --> G{"Exact command, enabled Hub and compatible board?"}
-    G -->|No| I["Ordinary PTT or unavailable"]
+    P["Tap twice and hold the third press for 5 seconds"] --> G{"Enabled Hub and compatible firmware?"}
+    G -->|No| I["Unavailable · no recording"]
     G -->|Yes| R["Red REC Meeting on the gadget"]
     R --> M["Onboard mic streams audio over authenticated WSS"]
     M --> S["Private workspace · 30 second WAV segments"]
@@ -21,10 +20,27 @@ flowchart TD
 
 ## User controls
 
-Hold the lower button, say **準備開會** (or **准备开会**), **現在開會**, **而家開會**, **進入會議功能**
-or **Start meeting**, then release. Wait for the red **REC Meeting** indicator.
-The command is a separate PTT turn. The gadget streams from its onboard
-microphone continuously only during the meeting. No headset or phone is needed.
+From Ready, quickly tap the lower button twice and immediately press it
+a third time. Hold that third press for at least **5 seconds**. Releasing
+early cancels. Wait for the red **REC Meeting** indicator before speaking.
+The onboard microphone streams continuously during the meeting.
+
+Under **Settings → Modes**, Meeting and Translation default to Buttons only.
+Selecting Buttons + voice lets the [agent](AGENT-GUIDE.md) propose a
+meeting during PTT. Tap the lower button once while **Start meeting?**
+is visible. The prompt expires after 10 seconds. No audio is recorded for
+the meeting until physical confirmation. Translation saves a preference only.
+
+Update the Hub and firmware together. Both
+must negotiate capability `0x40` over the authenticated connection.
+Capability `0x80` supports the agent confirmation UI. When negotiated,
+PTT-down flags 0 and 1 (bits) specify whether voice requests are permitted
+for meeting and translation respectively. Preference changes take effect
+on the next PTT turn. The gadget checks the meeting preference again
+before a confirmation starts capture.
+The gadget sends mode frame 27 with payload `01` and waits for the Hub
+to confirm before enabling the microphone. Older speech-trigger builds
+cannot negotiate this feature with the new version.
 
 Double-press the lower button to stop. Wait for **Saving meeting...** to clear.
 The same gesture normally opens settings. During capture the display stays

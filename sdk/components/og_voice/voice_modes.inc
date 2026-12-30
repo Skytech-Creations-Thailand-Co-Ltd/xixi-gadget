@@ -6,8 +6,21 @@ enum { K_MODE=27, K_RECORD=28, K_EXIT=29 };
 static atomic_int mode;
 static atomic_bool stop_requested;
 extern bool og_board_recording_visible(void) __attribute__((weak));
-static atomic_bool mode_support, transfer_failed, mode_pending;
+static atomic_bool mode_support, transfer_failed, mode_pending, button_request;
+static int64_t request_deadline; // capture task only
 static atomic_uint session_id;
+static atomic_bool controls_supported, awaiting_proposal;
+static atomic_uint proposal;
+static atomic_uint expires_ms;
+extern uint8_t og_board_mode_flags(void) __attribute__((weak));
+extern bool og_board_mode_save(unsigned index, bool voice) __attribute__((weak));
+
+static uint8_t trigger_flags(void) {
+    return controls_supported && og_board_mode_flags ? og_board_mode_flags() & 3u : 0;
+}
+
+bool og_voice_confirming(void) { return proposal!=0; }
+
 typedef struct {
     unsigned epoch;
     uint16_t len;
@@ -17,7 +30,7 @@ typedef struct {
 } meeting_packet_t;
 static QueueHandle_t recording_queue;
 static meeting_packet_t *record_packet, *send_packet;
-bool og_voice_mode_active(void) { return mode != MODE_IDLE; }
+bool og_voice_mode_active(void) { return proposal || button_request || mode_pending || mode != MODE_IDLE; }
 bool og_voice_double_press(void) {
     if (!og_voice_mode_active()) return false;
     stop_requested = true;
@@ -25,12 +38,77 @@ bool og_voice_double_press(void) {
 }
 static void reset_modes(void) {
     session_id++;
+    controls_supported=false; awaiting_proposal=false; proposal=0;
     mode_pending = false;
+    button_request = false;
     mode_support = false;
     mode = MODE_IDLE;
     stop_requested = false;
     if (recording_queue) xQueueReset(recording_queue);
 }
+// Called only by the board after the full physical gesture. No PTT audio
+// or speech-recognition result can authorize continuous capture.
+void og_voice_request_meeting(void) {
+    if (!g_ctx.ready || g_ctx.ptt_held || og_voice_mode_active()) return;
+    if (!mode_support || !recording_queue) {
+        og_set_state("mode_error");
+        return;
+    }
+    g_ctx.mic_failed=false;
+    stop_requested=false;
+    g_ctx.ready=false;
+    og_set_state("requesting");
+    button_request=true;
+}
+
+static bool proposal_expired(int64_t now) {
+    return (int32_t)((uint32_t)(now/1000)-expires_ms)>=0;
+}
+
+void og_voice_confirm(void) {
+    unsigned action=atomic_exchange(&proposal,0);
+    if (!action) return;
+    if (!controls_supported || proposal_expired(esp_timer_get_time())) {
+        if (controls_supported) { g_ctx.ready=true; og_set_state("ready"); }
+        return;
+    }
+    if (action==2) {
+        g_ctx.ready=true;
+        if (trigger_flags()&1) og_voice_request_meeting();
+        else og_set_state("mode_error");
+    } else {
+        bool ok=og_board_mode_save && og_board_mode_save((action-3)/2, !(action&1));
+        g_ctx.ready=true;
+        og_set_state(ok?"modes_saved":"mode_error");
+    }
+}
+
+static void poll_meeting_request(int64_t now) {
+    if (proposal && proposal_expired(now) && atomic_exchange(&proposal,0)) {
+        g_ctx.ready=true;
+        og_set_state("ready");
+    }
+    if (atomic_exchange(&button_request,false)) {
+        if (!mode_support || stop_requested) {
+            if (mode_support) { g_ctx.ready=true; og_set_state("ready"); }
+            return;
+        }
+        const uint8_t start=1;
+        request_deadline=now+5000000;
+        mode_pending=true;
+        if (og_tx(K_MODE,0,&start,1)!=ESP_OK && atomic_exchange(&mode_pending,false)) {
+            g_ctx.ready=true;
+            og_set_state("link_error");
+        }
+    } else if (mode_pending && (stop_requested || now>=request_deadline) &&
+               atomic_exchange(&mode_pending,false)) {
+        // Close the remote store even if its acknowledgement is late.
+        og_tx(K_EXIT,1,NULL,0);
+        g_ctx.ready=true;
+        og_set_state("mode_error");
+    }
+}
+
 static void send_meeting_packet(const meeting_packet_t *packet) {
     if (packet->epoch != session_id || (mode != MODE_MEETING && mode != MODE_STOPPING)) return;
     if (packet->len && !transfer_failed &&
@@ -63,7 +141,9 @@ static void send_audio_packet(const meeting_packet_t *packet) {
     if (failed && kind==OG_K_MIC) return;
     if (failed && kind==OG_K_PTT_UP) kind=OG_K_CANCEL;
     if (kind==OG_K_CANCEL) mode_pending=false;
-    if (og_tx(kind,0,packet->data,packet->len)!=ESP_OK && packet->epoch==session_id) {
+    uint16_t flags=kind==OG_K_PTT_DOWN ? trigger_flags() : 0;
+    if (kind==OG_K_PTT_UP) awaiting_proposal=controls_supported;
+    if (og_tx(kind,flags,packet->data,packet->len)!=ESP_OK && packet->epoch==session_id) {
         failed=true;
         g_ctx.ptt_held=false;
         mode_pending=false;
@@ -133,10 +213,24 @@ static void record_meeting(void) {
     }
 }
 static void mode_frame(const og_frame_view_t *v) {
-    if (!mode_support || v->payload_length!=1) return;
+    if (v->payload_length!=1) return;
+    unsigned action=v->payload[0];
+    if (action>=2) {
+        if (!controls_supported || g_ctx.ready || mode!=MODE_IDLE ||
+            !atomic_exchange(&awaiting_proposal,false)) return;
+        if (action>6 || (action==2 && (!mode_support || !(trigger_flags()&1)))) {
+            g_ctx.ready=true; og_set_state("mode_error"); return;
+        }
+        static const char *names[]={"confirm_rec","confirm_m0","confirm_m1","confirm_t0","confirm_t1"};
+        og_set_state(names[action-2]);
+        expires_ms=(uint32_t)(esp_timer_get_time()/1000)+10000u;
+        proposal=action;
+        return;
+    }
+    if (!mode_support) return;
     if (v->payload[0] > 1 || (v->payload[0] && (g_ctx.ready || !atomic_exchange(&mode_pending,false)))) return;
     if (v->payload[0]==1 && mode==MODE_IDLE && recording_queue) {
-        stop_requested=false; transfer_failed=false;
+        transfer_failed=stop_requested;
         mode=MODE_STARTING; // Block power and settings while enabling the indicator.
         og_set_state("meeting");
         if (!og_board_recording_visible || !og_board_recording_visible()) transfer_failed=true;
