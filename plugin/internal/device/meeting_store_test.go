@@ -409,24 +409,23 @@ func TestMeetingStoreStreamsToDisk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newMeetingStore: %v", err)
 	}
+	defer func() {
+		if store.segFile != nil {
+			_ = store.finish(false)
+		}
+	}()
 	chunk := pcmBytes(200000)
 	if err := store.appendPCM(chunk); err != nil {
 		t.Fatalf("appendPCM: %v", err)
 	}
-	entries, err := os.ReadDir(store.dir)
+	// Windows directory entries can lag behind an open writer. Query the
+	// segment handle directly, without flushing or closing it for the test.
+	info, err := store.segFile.Stat()
 	if err != nil {
-		t.Fatalf("read dir: %v", err)
+		t.Fatalf("stat open segment: %v", err)
 	}
-	var written int64
-	for _, entry := range entries {
-		info, err := entry.Info()
-		if err != nil {
-			t.Fatalf("stat %s: %v", entry.Name(), err)
-		}
-		written += info.Size()
-	}
-	if written == 0 {
-		t.Fatal("no audio reached the disk during the meeting")
+	if info.Size() < int64(44+len(chunk)-meetingBufferBytes) {
+		t.Fatalf("too little PCM streamed to the open segment: %d bytes", info.Size())
 	}
 	if err := store.finish(true); err != nil {
 		t.Fatalf("finish: %v", err)
