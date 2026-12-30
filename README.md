@@ -8,6 +8,8 @@ An open-source voice companion for people who want a physical push-to-talk butto
 
 **Watch the demo:** [Instagram Reel](https://www.instagram.com/reel/Dhj6Xx8vENq/) · [Facebook video](https://facebook.com/reel/1498996534965572/)
 
+[![Watch the xixi gadget demo on Instagram](docs/assets/social-preview.png)](https://www.instagram.com/reel/Dhj6Xx8vENq/)
+
 xixi is a round ESP32-S3 voice companion for your own computer. The gadget handles the button, microphone, speaker and animated pet. The headless **Gadget Connections Hub** on your computer handles speech and calls your chosen agent. You can put the phone away after setup.
 
 ![Pom, Sprig, Fenn, Nori, Fig, Pearl, Taro, Pip, Rumi and Miso](docs/pets.png)

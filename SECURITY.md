@@ -21,3 +21,7 @@ Before publishing updates
 2. Review dependencies, licenses, build artifacts, and generated files.
 3. Remove private endpoints and machine-specific paths from documentation.
 4. Review the final diff and repository settings before changing visibility.
+
+## Reporting a vulnerability
+
+Please do not post security-sensitive details in a public issue. Use GitHub’s private vulnerability reporting option from the repository Security tab when available. Include the affected revision, impact and a minimal reproduction, and remove secrets or personal data from any supporting material.
