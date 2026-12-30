@@ -45,6 +45,12 @@ Start with the [Hub installation guide](plugin/README.md). Each host uses the sa
 
 The reference build targets the **Waveshare ESP32-S3-Touch-AMOLED-1.75C**, with a 1.75-inch round 466 × 466 touchscreen, 32 MB flash and 8 MB PSRAM. Use [ESP-IDF 5.5.2 and the board profile](sdk/README.md). Double-press the lower button to open settings.
 
+| Front | Rear | Side controls and ports |
+| --- | --- | --- |
+| ![Front of the Waveshare ESP32-S3-Touch-AMOLED-1.75C](docs/assets/vendor/waveshare/esp32-s3-touch-amoled-1.75c-front.jpg) | ![Rear of the Waveshare ESP32-S3-Touch-AMOLED-1.75C](docs/assets/vendor/waveshare/esp32-s3-touch-amoled-1.75c-rear.jpg) | ![Side view showing controls and ports](docs/assets/vendor/waveshare/esp32-s3-touch-amoled-1.75c-side.jpg) |
+
+Product reference photos are from [Waveshare’s official product page](https://www.waveshare.com/esp32-s3-touch-amoled-1.75c.htm). They remain Waveshare property and are not covered by this repository’s Apache-2.0 license; see [image attribution](docs/assets/vendor/waveshare/README.md).
+
 ```mermaid
 flowchart TD
     A["Local agent installs the desktop Hub"] --> V["Verify WSS route and create a private device key"]
