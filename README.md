@@ -47,9 +47,9 @@ The reference build targets the **Waveshare ESP32-S3-Touch-AMOLED-1.75C**, with 
 
 | Front | Rear | Side controls and ports |
 | --- | --- | --- |
-| ![Front of the Waveshare ESP32-S3-Touch-AMOLED-1.75C](docs/assets/vendor/waveshare/esp32-s3-touch-amoled-1.75c-front.jpg) | ![Rear of the Waveshare ESP32-S3-Touch-AMOLED-1.75C](docs/assets/vendor/waveshare/esp32-s3-touch-amoled-1.75c-rear.jpg) | ![Side view showing controls and ports](docs/assets/vendor/waveshare/esp32-s3-touch-amoled-1.75c-side.jpg) |
+| ![Waveshare ESP32-S3-Touch-AMOLED-1.75C showing the xixi speaking UI](docs/assets/vendor/waveshare/esp32-s3-touch-amoled-1.75c-xixi-ui.png) | ![Rear of the Waveshare ESP32-S3-Touch-AMOLED-1.75C](docs/assets/vendor/waveshare/esp32-s3-touch-amoled-1.75c-rear.jpg) | ![Side view showing controls and ports](docs/assets/vendor/waveshare/esp32-s3-touch-amoled-1.75c-side.jpg) |
 
-Product reference photos are from [Waveshare’s official product page](https://www.waveshare.com/esp32-s3-touch-amoled-1.75c.htm). They remain Waveshare property and are not covered by this repository’s Apache-2.0 license; see [image attribution](docs/assets/vendor/waveshare/README.md).
+The front view is an edited reference rendering based on [Waveshare’s official product photo](https://www.waveshare.com/esp32-s3-touch-amoled-1.75c.htm); its screen shows a representative xixi Speaking state based on the firmware UI. Rear and side views are unchanged Waveshare product photos. Vendor imagery remains Waveshare property and is not covered by this repository’s Apache-2.0 license; see [image attribution](docs/assets/vendor/waveshare/README.md).
 
 ```mermaid
 flowchart TD
