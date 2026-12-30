@@ -137,6 +137,13 @@ static og_err_t audio_start(void *driver_ctx,
         esp_codec_dev_close(s_microphone);
         return OG_ERR_IO;
     }
+    // Opening the codec restores the zero-initialized input gain.
+    if (esp_codec_dev_set_in_gain(s_microphone, 24.0f) != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "microphone gain setup failed");
+        esp_codec_dev_close(s_speaker);
+        esp_codec_dev_close(s_microphone);
+        return OG_ERR_IO;
+    }
     // esp_codec_dev_open restores a zero-initialized volume (-50 dB).
     int volume = 0;
     bool muted = true;

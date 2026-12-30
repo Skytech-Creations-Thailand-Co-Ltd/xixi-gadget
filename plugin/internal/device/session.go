@@ -55,6 +55,9 @@ var (
 // voiceSessionIO serializes writes and tracks the sequence numbers of both
 // directions.
 type voiceSessionIO struct {
+	enabled                      bool
+	meeting                      *meetingStore
+	lastAudio                    time.Time
 	buffered, volume, batch, ima bool
 	conn                         *websocket.Conn
 	wmu                          sync.Mutex
@@ -164,7 +167,13 @@ func (s *voiceSessionIO) runVoice(ctx context.Context, v *voiceCommand, pcm []by
 		_ = s.write(sessKindDone, 1, nil)
 		return errVoiceFailed
 	}
-	out, err := v.run(ctx, pcm, s.volume)
+	if v.processing.Load() {
+		return s.modeError(13)
+	}
+	out, err := v.run(ctx, pcm, s.volume, s.enabled)
+	if errors.Is(err, errMode) {
+		return s.startMeeting()
+	}
 	if s.volume && errors.Is(err, errVolume) {
 		return s.write(sessKindVolume, 0, out)
 	}
@@ -263,6 +272,12 @@ func serveSession(ctx context.Context, c *websocket.Conn, key []byte, v *voiceCo
 	s.batch = s.buffered && f.Flags&8 != 0
 	s.ima = s.batch && f.Flags&16 != 0
 
+	s.enabled = s.batch && f.Flags&32 != 0 && v != nil && os.Getenv("XIXI_MEETINGS") == "1"
+	defer func() {
+		if s.meeting != nil {
+			_ = s.meeting.finish(false)
+		}
+	}()
 	// CHALLENGE.
 	challenge := make([]byte, sessChallengeBytes)
 	if _, err := rand.Read(challenge); err != nil {
@@ -303,6 +318,9 @@ func serveSession(ctx context.Context, c *websocket.Conn, key []byte, v *voiceCo
 	if s.batch {
 		negotiated = 8
 	}
+	if s.enabled {
+		negotiated |= 32
+	}
 	if err := s.write(sessKindReady, negotiated, nil); err != nil {
 		return err
 	}
@@ -313,6 +331,13 @@ func serveSession(ctx context.Context, c *websocket.Conn, key []byte, v *voiceCo
 	}
 
 	for {
+		var deadline time.Time
+		if s.meeting != nil {
+			deadline = s.lastAudio.Add(20 * time.Second)
+		}
+		if err := c.SetReadDeadline(deadline); err != nil {
+			return err
+		}
 		f, err := s.read()
 		if err != nil {
 			if ctx.Err() != nil {
@@ -320,7 +345,23 @@ func serveSession(ctx context.Context, c *websocket.Conn, key []byte, v *voiceCo
 			}
 			return err
 		}
+		if s.meeting != nil && f.Kind != sessKindMeeting && f.Kind != sessKindExit && f.Kind != sessKindPing {
+			return errors.New("unexpected frame while recording")
+		}
 		switch f.Kind {
+		case sessKindMeeting:
+			if err := s.meetingFrame(f); err != nil {
+				return err
+			}
+		case sessKindExit:
+			if err := s.stopMeeting(v, f.Flags == 0 && len(f.Payload) == 0); err != nil {
+				return err
+			}
+		case 30:
+			// Earlier test firmware sends a language hint after negotiation.
+			if !s.enabled || len(f.Payload) > 16 {
+				return errors.New("invalid capability hint")
+			}
 		case sessKindPTTDown:
 			pcm, err := s.capture(ctx)
 			// The capture deadline belongs only to the microphone stream.

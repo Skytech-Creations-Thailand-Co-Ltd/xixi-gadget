@@ -59,6 +59,8 @@ func TestMain(m *testing.M) {
 			os.Exit(94)
 		}
 		switch os.Getenv("XIXI_TEST_FAIL") {
+		case "meeting":
+			write("transcript.txt", []byte("現在開會"))
 		case "asr":
 			os.Exit(95)
 		case "silent":
@@ -211,5 +213,34 @@ func TestWindowsSpeech(t *testing.T) {
 	defer cancel()
 	if text, code := recognize(ctx, c, dir); code != 0 || text == "" {
 		t.Fatalf("native recognition failed with code %d", code)
+	}
+}
+
+func TestMeetingPhrases(t *testing.T) {
+	for _, s := range []string{"準備開會", "准备开会", "而家開會。", "现在开会", "進入會議功能", "Start the meeting!"} {
+		if !meetingRequest(s) {
+			t.Fatal("missed request")
+		}
+	}
+	for _, s := range []string{"現在開會嗎？", "準備魚", "唔好準備開會", "準備開會嗎？", "不要进入会议功能", "Don't start meeting", "When do we start meeting?"} {
+		if meetingRequest(s) {
+			t.Fatal("false start")
+		}
+	}
+}
+
+func TestMeetingGate(t *testing.T) {
+	c := fake(t)
+	t.Setenv("XIXI_TEST_FAIL", "meeting")
+	for _, allow := range []string{"0", "1"} {
+		t.Setenv("XIXI_MEETING_ALLOWED", allow)
+		var output bytes.Buffer
+		code := turn(context.Background(), c, bytes.NewReader(make([]byte, 3200)), &output)
+		if allow == "0" && (code != 51 || output.Len() != 0) {
+			t.Fatal("disabled meeting accepted")
+		}
+		if allow == "1" && (code != 49 || output.String() != "XIM1") {
+			t.Fatal("missing start request")
+		}
 	}
 }

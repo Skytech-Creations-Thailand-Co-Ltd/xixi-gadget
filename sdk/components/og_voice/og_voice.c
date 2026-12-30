@@ -89,6 +89,9 @@ static const char *turn_error(uint16_t flags)
     case 5: return "capture_error";
     case 6: return "agent_timeout";
     case 7: return "no_speech";
+    case 8: return "mode_error";
+    case 9: return "meeting_error";
+    case 13: return "notes_busy";
     default: return "error";
     }
 }
@@ -182,8 +185,8 @@ static esp_err_t og_tx(uint8_t kind, uint16_t flags, const uint8_t *payload, uin
     // One capture task owns the larger microphone frame. Control messages
     // stay on their own stack because the WebSocket callback also uses og_tx.
     uint8_t ctrl_frame[OG_HDR_LEN + 128];
-    uint8_t *frame = kind == OG_K_MIC ? g_ctx.mic_frame : ctrl_frame;
-    const size_t capacity = kind == OG_K_MIC ? (OG_HDR_LEN + (OG_BUFFERED ? OG_BULK_BYTES : OG_PCM_BYTES)) : sizeof(ctrl_frame);
+    uint8_t *frame = (kind == OG_K_MIC || kind == 28) ? g_ctx.mic_frame : ctrl_frame;
+    const size_t capacity = (kind == OG_K_MIC || kind == 28) ? (OG_HDR_LEN + (OG_BUFFERED ? OG_BULK_BYTES : OG_PCM_BYTES)) : sizeof(ctrl_frame);
     esp_err_t err;
     uint32_t seq;
 
@@ -211,6 +214,8 @@ static void og_hmac_sha256(const uint8_t *msg, size_t len, uint8_t out[32])
     const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
     if(mbedtls_md_hmac(info,g_ctx.secret,sizeof(g_ctx.secret),msg,len,out)) memset(out,0,32);
 }
+
+#include "voice_modes.inc"
 
 /* --------------------------------------------------------------- playback */
 
@@ -326,10 +331,16 @@ static void og_capture_task(void *arg)
     size_t packet = OG_PCM_BYTES;
     size_t   fill = 0;
     bool     capturing = false;
+    unsigned epoch=0, frames=0, peak=0, max_read=0, clips=0;
+    bool congested=false;
 
     (void)arg;
     for (;;) {
         if (!capturing) {
+            if (mode == MODE_MEETING) {
+                record_meeting();
+                continue;
+            }
             if (!g_ctx.ptt_held || !g_ctx.ready) {
                 vTaskDelay(pdMS_TO_TICKS(10));
                 continue;
@@ -355,13 +366,22 @@ static void og_capture_task(void *arg)
             capturing = true;
             packet = g_ctx.batch ? OG_BULK_BYTES : OG_PCM_BYTES;
             fill = 0;
+            epoch=session_id;
+            frames=peak=max_read=clips=0;
+            congested=false;
             g_ctx.capture_start_us = esp_timer_get_time();
             og_set_state("listening");
-            og_tx(OG_K_PTT_DOWN, 0, NULL, 0);
+            if (!enqueue_ptt(epoch,OG_K_PTT_DOWN,NULL,0)) {
+                capturing=false;
+                g_ctx.ptt_held=false;
+                og_set_state("link_error");
+                continue;
+            }
         }
 
         {
             size_t count = 0;
+            int64_t before=esp_timer_get_time();
             esp_err_t err =
 #ifdef OG_J26
                 g_ctx.headset ? (j26_read(samples,&count) ? OG_OK : OG_ERR_IO) :
@@ -375,11 +395,22 @@ static void og_capture_task(void *arg)
                 g_ctx.ptt_held = false;
             } else if (count > 0) {
                 if(count > (packet-fill)/2) count=(packet-fill)/2;
+                unsigned elapsed=(unsigned)((esp_timer_get_time()-before)/1000);
+                if (elapsed>max_read) max_read=elapsed;
+                frames+=count;
+                for (size_t i=0;i<count;i++) {
+                    unsigned level=abs((int)samples[i]);
+                    if (level>peak) peak=level;
+                    if (level>=32767) clips++;
+                }
                 memcpy(pcm + fill, samples, count * 2);
                 fill += count * 2;
                 if (fill >= packet) {
                     fill = 0;
-                    if (og_tx(OG_K_MIC, 0, pcm, packet) != ESP_OK) g_ctx.ptt_held=false;
+                    if (!enqueue_ptt(epoch,OG_K_MIC,pcm,packet)) {
+                        congested=true;
+                        g_ctx.ptt_held=false;
+                    }
                 }
             }
         }
@@ -396,16 +427,26 @@ static void og_capture_task(void *arg)
                 if (fill > 0) {                       /* pad the tail to a full 640-byte frame */
                     size_t padded = ((fill + OG_PCM_BYTES - 1) / OG_PCM_BYTES) * OG_PCM_BYTES;
                     memset(pcm + fill, 0, padded - fill);
-                    og_tx(OG_K_MIC, 0, pcm, padded);
+                    if (!enqueue_ptt(epoch,OG_K_MIC,pcm,padded)) congested=true;
                     fill = 0;
                 }
 #ifdef OG_J26
                 if (g_ctx.headset) j26_end_mic();
 #endif
                 capturing = false;
+                ESP_LOGI(TAG,"ptt stats elapsed=%u pcm=%u max_read=%u peak=%u clips=%u blocked=%u",
+                    (unsigned)((esp_timer_get_time()-g_ctx.capture_start_us)/1000),
+                    frames/16,max_read,peak,clips,(unsigned)congested);
+                if (epoch!=session_id) continue;
+                if (congested) g_ctx.mic_failed=true;
                 if (!g_ctx.mic_failed) og_set_state("thinking");
-                if (og_tx(g_ctx.mic_failed ? OG_K_CANCEL : OG_K_PTT_UP, 0, NULL, 0) != ESP_OK)
+                mode_pending = mode_support && mode==MODE_IDLE && !g_ctx.mic_failed;
+                if (congested) og_set_state("link_error");
+                if (!enqueue_ptt(epoch,g_ctx.mic_failed ? OG_K_CANCEL : OG_K_PTT_UP,NULL,0)) {
+                    if (!g_ctx.mic_failed) enqueue_ptt(epoch,OG_K_CANCEL,NULL,0);
+                    mode_pending=false;
                     og_set_state("link_error");
+                }
             }
         }
     }
@@ -426,12 +467,17 @@ static void og_handle_frame(const og_frame_view_t *v)
             og_set_state("link_error");
         }
         break;
+    case K_MODE:
+        mode_frame(v);
+        break;
     case OG_K_READY:
+        mode_support = (v->flags & 32u)!=0;
         g_ctx.batch = OG_BUFFERED && (v->flags & 8u) != 0;
         ESP_LOGI(TAG, "audio batch=%u", (unsigned)g_ctx.batch);
         g_ctx.ready=true; og_set_state("ready");
         break;
     case OG_K_VOLUME: {
+        mode_pending=false;
         if (g_ctx.ready || v->payload_length != 1 || !og_board_speaker_volume) break;
         int level = og_board_speaker_volume(v->payload[0]);
         g_ctx.ready = true;
@@ -445,6 +491,7 @@ static void og_handle_frame(const og_frame_view_t *v)
         break;
     }
     case OG_K_TURN_BEGIN:
+        mode_pending=false;
         if(v->payload_length!=4) return;
         g_ctx.total=((uint32_t)v->payload[0]<<24)|((uint32_t)v->payload[1]<<16)|(v->payload[2]<<8)|v->payload[3];
         g_ctx.played=0;
@@ -475,7 +522,12 @@ static void og_handle_frame(const og_frame_view_t *v)
             og_play_enqueue(v->payload + i, OG_PCM_BYTES);
         break;
     case OG_K_TURN_END:
+        mode_pending=false;
         if (v->flags & OG_FLAG_ERROR) {
+            if (mode==MODE_MEETING || mode==MODE_STOPPING) {
+                mode=MODE_IDLE;
+                stop_requested=false;
+            }
             g_ctx.ima=false;
             g_ctx.ready=true;
             og_set_state(g_ctx.mic_failed ? "mic_error" : turn_error(v->flags));
@@ -536,17 +588,19 @@ static void og_ws_event(void *arg, esp_event_base_t base, int32_t event_id, void
     (void)arg; (void)base;
     switch (event_id) {
     case WEBSOCKET_EVENT_CONNECTED:
+        reset_modes();
         g_ctx.rxlen = 0;
         g_ctx.last_rx_us = esp_timer_get_time();
         xSemaphoreTake(g_ctx.lock, portMAX_DELAY);
         g_ctx.tx_seq = g_ctx.rx_seq = 0;
         xSemaphoreGive(g_ctx.lock);
         og_set_state("connecting");
-        og_tx(OG_K_HELLO, OG_BUFFERED | (g_ctx.compressed ? 16u : 0u) | (og_board_speaker_volume ? 4u : 0u), (const uint8_t *)g_ctx.profile_id,
+        og_tx(OG_K_HELLO, (recording_queue ? 32u : 0u) | OG_BUFFERED | (g_ctx.compressed ? 16u : 0u) | (og_board_speaker_volume ? 4u : 0u), (const uint8_t *)g_ctx.profile_id,
               (uint16_t)strlen(g_ctx.profile_id));      /* HELLO: raw UTF-8 profile id */
         break;
     case WEBSOCKET_EVENT_DISCONNECTED:
     case WEBSOCKET_EVENT_CLOSED:
+        reset_modes();
         g_ctx.ptt_held=false;
         g_ctx.ready=false;
         g_ctx.ima=false;
@@ -642,6 +696,7 @@ esp_err_t og_voice_start(const og_device_profile_t *profile, const char *wss_url
     }
     esp_websocket_register_events(g_ctx.ws, WEBSOCKET_EVENT_ANY, og_ws_event, NULL);
 
+    init_modes(audio_caps);
     if (xTaskCreateWithCaps(og_capture_task, "og_cap", 8192, NULL, 5, NULL, audio_caps) != pdPASS) {
         ESP_LOGE(TAG, "voice allocation failed at line %d", __LINE__);
         return ESP_ERR_NO_MEM;
@@ -663,6 +718,7 @@ esp_err_t og_voice_start(const og_device_profile_t *profile, const char *wss_url
 
 void og_voice_button(bool held)
 {
+    if (held && og_voice_mode_active()) return;
     if (held && !g_ctx.ready) return;
     if (held) {
         if (!g_ctx.ptt_held && !g_ctx.ptt_capped) {

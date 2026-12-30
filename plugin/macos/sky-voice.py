@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Single PTT request. Raw mono PCM16 at 16 kHz in and out."""
 import os
+import xixi_meeting
 from imac_status import answer as local_status
 from xixi_volume import volume_request
 import subprocess
@@ -54,6 +55,16 @@ def turn(folder):
     if len(text) > 2000 or text.startswith(("[", "(")):
         raise ValueError()
     # Keep host status local. The agent receives only general questions.
+    if xixi_meeting.requested(text):
+        if os.getenv("XIXI_MEETING_ALLOWED") != "1":
+            sys.exit(51)
+        try:
+            xixi_meeting.handler()
+        except ValueError:
+            sys.exit(50)
+        sys.stdout.buffer.write(b"XIM1")
+        sys.stdout.buffer.flush()
+        sys.exit(49)
     if os.environ.get("XIXI_GADGET_VOLUME") == "1":
         request = volume_request(text)
         if request is not None:
@@ -86,6 +97,12 @@ def turn(folder):
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if os.getenv("XIXI_COMPLETED_MEETING"):
+        try:
+            xixi_meeting.finish(os.environ["XIXI_COMPLETED_MEETING"])
+        except Exception:
+            sys.exit(43)
+        sys.exit(0)
     try:
         with tempfile.TemporaryDirectory() as folder:
             turn(folder)

@@ -8,6 +8,8 @@ The hub runs on the owner's computer. One gadget sends audio after a physical PT
 
 **Developer preview.** Choose the [macOS adapter](macos/README.md) or the [Linux and Windows adapter](desktop.md). Speech models, language packs and the user's agent are installed separately. Verify a physical PTT exchange before reporting voice readiness.
 
+For the opt-in recording workflow see [Meeting mode](MEETINGS.md). Keep recording disabled during ordinary setup.
+
 ## 1. Inspect the host before making changes
 
 - Identify OS, CPU, user, the selected agent and available local speech engines. Check for an existing hub, startup entry, adapter, device key and occupied TCP ports 8787 and 8790. Reuse a working installation. Back up changed settings privately. Avoid parallel instances.

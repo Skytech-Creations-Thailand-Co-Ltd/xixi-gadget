@@ -16,9 +16,10 @@ umask 077
 mkdir -p "$HOME/bin"
 work=$(mktemp -d)
 xcrun swiftc -parse-as-library -O macos/SkyASR.swift -o "$work/xixi-asr"
-(cd macos && python3 -B -m unittest test_imac_status test_volume)
+(cd macos && python3 -B -m unittest test_imac_status test_volume test_meeting test_meeting_pipeline)
 install -m 700 "$work/xixi-asr" "$HOME/bin/xixi-asr"
 install -m 700 macos/sky-voice.py "$HOME/bin/xixi-voice"
+install -m 600 macos/xixi_meeting.py "$HOME/bin/xixi_meeting.py"
 install -m 600 macos/xixi_volume.py "$HOME/bin/xixi_volume.py"
 install -m 600 macos/imac_status.py "$HOME/bin/imac_status.py"
 ```

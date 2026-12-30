@@ -5,7 +5,10 @@ import Foundation
 @main
 struct SkyASR {
     static func main() async throws {
-        guard let locale = await SpeechTranscriber.installedLocales.first(where: { $0.identifier == "zh_HK" }) else { exit(3) }
+        guard CommandLine.arguments.count >= 2 else { exit(2) }
+        let requested = (CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "zh-HK")
+            .replacingOccurrences(of: "-", with: "_")
+        guard let locale = await SpeechTranscriber.installedLocales.first(where: { $0.identifier.replacingOccurrences(of: "-", with: "_") == requested }) else { exit(3) }
         let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
         let file = try AVAudioFile(forReading: URL(fileURLWithPath: CommandLine.arguments[1]))
         let analyzer = SpeechAnalyzer(modules: [transcriber])

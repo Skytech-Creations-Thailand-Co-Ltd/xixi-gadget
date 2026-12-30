@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -39,7 +40,8 @@ var (
 // any argument, receives the raw captured PCM on stdin and returns the raw
 // PCM response on stdout. No shell is involved and nothing is logged.
 type voiceCommand struct {
-	path string
+	processing atomic.Bool
+	path       string
 }
 
 // newVoiceCommand validates the configured adapter path.
@@ -70,13 +72,17 @@ func newVoiceCommand(path string) (*voiceCommand, error) {
 
 // run pipes the captured PCM through the adapter and returns the raw PCM
 // response. The command is started without arguments and without a shell.
-func (v *voiceCommand) run(ctx context.Context, pcm []byte, volume bool) ([]byte, error) {
+func (v *voiceCommand) run(ctx context.Context, pcm []byte, volume, meeting bool) ([]byte, error) {
 	runCtx, cancel := context.WithTimeout(ctx, VoiceTimeout)
 	defer cancel()
 
 	command := exec.CommandContext(runCtx, v.path)
+	command.Env = append(os.Environ(), "XIXI_MEETING_ALLOWED=0", "XIXI_COMPLETED_MEETING=")
+	if meeting {
+		command.Env = append(command.Env, "XIXI_MEETING_ALLOWED=1")
+	}
 	if volume {
-		command.Env = append(os.Environ(), "XIXI_GADGET_VOLUME=1")
+		command.Env = append(command.Env, "XIXI_GADGET_VOLUME=1")
 	}
 	stdin, err := command.StdinPipe()
 	if err != nil {
@@ -122,6 +128,9 @@ func (v *voiceCommand) run(ctx context.Context, pcm []byte, volume bool) ([]byte
 		}
 		if err := v.wait(command, voiceExitGrace); err != nil {
 			var exit *exec.ExitError
+			if meeting && errors.As(err, &exit) && exit.ExitCode() == 49 && string(result.data) == "XIM1" {
+				return nil, errMode
+			}
 			if volume && errors.As(err, &exit) && exit.ExitCode() == 48 &&
 				len(result.data) == 5 && string(result.data[:4]) == "XIV1" && result.data[4] <= 102 {
 				return result.data[4:], errVolume
@@ -178,6 +187,12 @@ func voiceFailureFlags(err error) uint16 {
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
+		if exit.ExitCode() == 50 {
+			return 0x901
+		}
+		if exit.ExitCode() == 51 {
+			return 0x801
+		}
 		if code := exit.ExitCode(); code >= 41 && code <= 47 {
 			return uint16(code-40)<<8 | 1
 		}

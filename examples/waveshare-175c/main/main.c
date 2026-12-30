@@ -214,7 +214,7 @@ void app_main(void) {
         if (profile->ops->read_buttons(profile->driver_ctx, &pressed, 0) == OG_OK) {
             unsigned edges = power_keys_step(&keys, pressed & BUTTON_MASK_POWER,
                                              pressed & BUTTON_MASK_PTT, esp_timer_get_time());
-            if (edges & KEY_SETTINGS) gadget_ui_settings();
+            if ((edges & KEY_SETTINGS) && !og_voice_double_press()) gadget_ui_settings();
             if (edges & KEY_PTT_DOWN) {
                 ESP_LOGI(TAG, "function down");
                 og_voice_button(true);
@@ -223,7 +223,7 @@ void app_main(void) {
                 og_voice_button(false);
                 ESP_LOGI(TAG, "function up");
             }
-            if (edges & (KEY_TOGGLE | KEY_SLEEP))
+            if ((edges & (KEY_TOGGLE | KEY_SLEEP)) && !og_voice_mode_active())
                 gadget_ui_power((edges & KEY_SLEEP) != 0);
         }
 

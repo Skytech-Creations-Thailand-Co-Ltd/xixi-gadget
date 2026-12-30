@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ const (
 )
 
 type config struct {
+	notes                                                   bool
 	windows                                                 bool
 	agent, mode, model, whisper, espeak, sox, shell, script string
 }
@@ -195,7 +197,10 @@ func ask(ctx context.Context, c config, dir, text string) (string, int) {
 	defer cancel()
 	var args []string
 	if c.mode == "hermes" {
-		prompt := "Give a brief spoken reply in the speaker's language. Answer only. Do not use tools or take actions.\n" + text
+		prompt := text
+		if !c.notes {
+			prompt = "Give a brief spoken reply in the speaker's language. Answer only. Do not use tools or take actions.\n" + text
+		}
 		if os.WriteFile(filepath.Join(dir, "prompt"), []byte(prompt), 0600) != nil {
 			return "", agentFailure
 		}
@@ -246,6 +251,13 @@ func synthesize(ctx context.Context, c config, dir, reply string) []byte {
 	return read(filepath.Join(dir, "output.pcm"), maxOutput)
 }
 
+var meetingPattern = regexp.MustCompile("^(?:(?:(?:而家|現在|现在|依家)(?:要|開始|开始|準備|准备)?|準備|准备)(?:開會|开会)|(?:進入|进入|啟動|启动|開啟|开启)(?:會議|会议)(?:功能|模式)|startmeeting|startthemeeting|entermeetingmode)$")
+
+func meetingRequest(text string) bool {
+	text = strings.ToLower(strings.Trim(text, " .!。！"))
+	return meetingPattern.MatchString(strings.NewReplacer(" ", "", ",", "", "，", "", "\n", "", "\t", "").Replace(text))
+}
+
 func turn(ctx context.Context, c config, r io.Reader, w io.Writer) int {
 	pcm, err := io.ReadAll(io.LimitReader(r, maxInput+1))
 	if err != nil || len(pcm) < 3200 || len(pcm) > maxInput || len(pcm)%2 != 0 {
@@ -262,6 +274,15 @@ func turn(ctx context.Context, c config, r io.Reader, w io.Writer) int {
 	text, code := recognize(ctx, c, dir)
 	if code != 0 {
 		return code
+	}
+	if meetingRequest(text) {
+		if os.Getenv("XIXI_MEETING_ALLOWED") != "1" {
+			return 51
+		}
+		if _, err := w.Write([]byte("XIM1")); err != nil {
+			return 45
+		}
+		return 49
 	}
 	reply, code := ask(ctx, c, dir, text)
 	if code != 0 {
@@ -283,6 +304,23 @@ func run() int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	if folder := os.Getenv("XIXI_COMPLETED_MEETING"); folder != "" {
+		root := os.Getenv("XIXI_MEETING_WORKSPACE")
+		if os.Getenv("XIXI_MEETINGS") != "1" || !filepath.IsAbs(root) || filepath.Dir(folder) != filepath.Clean(root) {
+			return 43
+		}
+		if _, err := os.Stat(filepath.Join(folder, "HANDLED")); !os.IsNotExist(err) {
+			return 43
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 115*time.Minute)
+		defer cancel()
+		os.Unsetenv("XIXI_COMPLETED_MEETING")
+		c.notes = true
+		if err := meetingNotes(ctx, c, folder); err != nil {
+			return 43
+		}
+		return 0
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()

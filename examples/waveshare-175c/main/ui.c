@@ -197,7 +197,7 @@ static void show_home(lv_event_t *event) {
 
 void gadget_ui_settings(void) {
     if (!ui_lock()) return;
-    if (!setup_requested && !lv_obj_has_flag(s_home, LV_OBJ_FLAG_HIDDEN)) {
+    if (!setup_requested && !lv_obj_is_hidden(s_home)) {
         lv_obj_set_hidden(s_home, true);
         lv_obj_set_hidden(s_settings, false);
         ESP_LOGI(TAG, "double press settings");
@@ -811,6 +811,11 @@ static const ui_state_map_t s_states[] = {
     { "connecting", "Connecting", "Hub link", 2, false },
     { "ready",      "Ready",      "Hub up",   0, false },
     { "listening",  "Listening",  "Hub live", 2, false },
+    { "meeting", "REC  Meeting", "Hub live", 2, false },
+    { "saving", "Saving meeting...", "Hub live", 3, false },
+    { "mode_error", "Mode unavailable", "Hub live", 4, false },
+    { "notes_busy", "Writing notes...", "Hub live", 3, false },
+    { "meeting_error", "Check meeting storage", "Hub live", 4, false },
     { "buffering", "Loading reply", "Hub live", 3, false },
     { "thinking",   "Thinking",   "Hub live", 3, false },
     { "speaking",   "Speaking",   "Hub live", 1, true  },
@@ -845,16 +850,22 @@ static const ui_state_map_t * ui_state_lookup(const char * state)
 /* ---- progress (reply bar) : visible only while speaking ------------------ */
 void gadget_ui_connection(bool wifi, const char * state)
 {
-    bool volume = state && strncmp(state, "Volume ", 7) == 0;
+    bool meeting=state && !strcmp(state,"meeting");
+    bool volume=(state && !strncmp(state, "Volume ", 7));
     const ui_state_map_t * map = ui_state_lookup(volume ? "ready" : state);
 
     if (!ui_lock()) return;
+    if (meeting) {
+        if (screen_off) power_locked(false);
+        show_home(NULL);
+    }
+    lv_obj_set_style_text_color(s_bubble,color(meeting?0xFF6868:0xF4F8FF),LV_PART_MAIN);
     pet_view_state(map->pet);
     hub_linked = strcmp(map->key, "connecting") && strcmp(map->key, "offline") &&
                  strcmp(map->key, "link_error") && strcmp(map->key, "error");
     update_links(wifi);
     ui_set_text(s_bubble, volume ? state : map->hint);           /* short state hint */
-    ui_set_text(s_status, map->pet == 2 && wifi ? "Hold to talk, release to send" : "Hold PTT to talk");  /* physical PTT instruction */
+    ui_set_text(s_status, meeting ? "Double press to stop" : map->pet == 2 && wifi ? "Hold to talk, release to send" : "Hold PTT to talk");  /* physical PTT instruction */
 
     if (!map->speaking) {
         ui_show(s_reply_bar, false);
@@ -908,4 +919,15 @@ void gadget_ui_code(int code)
     lv_obj_move_foreground(s_code_panel);
 
     ui_unlock();
+}
+
+bool og_board_recording_visible(void)
+{
+    if (!ui_lock()) return false;
+    bool shown = !screen_off && !setup_requested && !onboarding && s_home && s_bubble &&
+                 !lv_obj_is_hidden(s_home) && !lv_obj_is_hidden(s_bubble) &&
+                 (!s_code_panel || lv_obj_is_hidden(s_code_panel)) &&
+                 !strcmp(lv_label_get_text(s_bubble), "REC  Meeting");
+    ui_unlock();
+    return shown;
 }
