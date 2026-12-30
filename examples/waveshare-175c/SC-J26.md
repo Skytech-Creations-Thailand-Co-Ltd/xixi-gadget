@@ -1,7 +1,7 @@
 # SC-J26 · under development
 
 The supported build uses only physical Gadget PTT and onboard audio.
-See the [independent ESP32 SDK](https://github.com/Skytech-Creations-Thailand-Co-Ltd/ows4gadget-esp32-sdk) for the discovery example and driver interface.
+See the [independent ESP32 SDK](https://github.com/Skychers/ows4gadget-esp32-sdk) for the discovery example and driver interface.
 
 The following engineering notes require a separately supplied vendor driver.
 They do not enable translation or headset PTT in the supported firmware.

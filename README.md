@@ -4,6 +4,8 @@
 
 **Hold the lower button to speak. Release it to hear one local agent answer.**
 
+An open-source voice companion for people who want a physical push-to-talk button for an agent running on their own computer. **Star the project to support development; watch the repo for updates, and use Issues to shape the roadmap.**
+
 xixi is a round ESP32-S3 voice companion for your own computer. The gadget handles the button, microphone, speaker and animated pet. The headless **Gadget Connections Hub** on your computer handles speech and calls your chosen agent. You can put the phone away after setup.
 
 ![Pom, Sprig, Fenn, Nori, Fig, Pearl, Taro, Pip, Rumi and Miso](docs/pets.png)
@@ -82,8 +84,10 @@ their first OTA. Pet uploads are a separate operation.
 | --- | --- |
 | Physical Gadget PTT | Current voice input. Uses the onboard microphone and speaker. |
 | [Ten original animated pets](sdk/assets/pets/README.md) | Included with source art, a renderer and a packer. Replace individual designs or build a custom catalog. |
-| [SC-J26 ESP32 SDK](https://github.com/Skytech-Creations-Thailand-Co-Ltd/ows4gadget-esp32-sdk) | Under development in a separate repository. Earbud pairing, headset PTT and audio routing are outside this release. |
+| [SC-J26 ESP32 SDK](https://github.com/Skychers/ows4gadget-esp32-sdk) | Under development in a separate repository. Earbud pairing, headset PTT and audio routing are outside this release. |
 | Meeting mode | In development and testing for a later release. Continuous capture and meeting notes are excluded from this build. |
 | Two-way translation | Deferred until the new headset controls and separate audio paths are available. No translation mode in this build. |
+
+We opened xixi because the hardware, firmware and computer-side hub should be inspectable and adaptable by the people who use them. The reference build shows how a physical control, local voice services and an original pet interface can work together without a Skytech account or subscription backend. Skytech also builds hardware for other teams; see [tavindevices.com](https://tavindevices.com/) for our manufacturing work.
 
 See [architecture](docs/FIRMWARE-ARCHITECTURE.md), [design decisions](docs/DECISIONS.md), [security](SECURITY.md) and [Apache-2.0 license](LICENSE).
