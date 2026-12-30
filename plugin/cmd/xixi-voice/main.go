@@ -1,0 +1,303 @@
+// One PTT turn. The Hub supplies raw PCM on stdin and reads only PCM on stdout.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	maxInput       = 960000
+	maxOutput      = 1920000
+	asrFailure     = 41
+	agentFailure   = 43
+	ttsFailure     = 44
+	captureFailure = 45
+	agentTimeout   = 46
+	noSpeech       = 47
+)
+
+type config struct {
+	windows                                                 bool
+	agent, mode, model, whisper, espeak, sox, shell, script string
+}
+
+func executable(path string) bool {
+	f, err := os.Stat(path)
+	if err != nil || !filepath.IsAbs(path) || !f.Mode().IsRegular() {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(filepath.Ext(path), ".exe")
+	}
+	return f.Mode().Perm()&0111 != 0
+}
+
+func load() (config, error) {
+	c := config{windows: runtime.GOOS == "windows", agent: os.Getenv("XIXI_AGENT"), mode: os.Getenv("XIXI_AGENT_MODE")}
+	if !executable(c.agent) {
+		return c, errors.New("XIXI_AGENT must name one absolute local executable")
+	}
+	if c.mode != "" && c.mode != "stdin" && c.mode != "hermes" {
+		return c, errors.New("choose stdin or hermes in XIXI_AGENT_MODE")
+	}
+	if c.windows {
+		self, err := os.Executable()
+		if err != nil {
+			return c, errors.New("cannot locate adapter")
+		}
+		c.script = filepath.Join(filepath.Dir(self), "speech.ps1")
+		c.shell = filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+		if f, err := os.Stat(c.script); err != nil || !f.Mode().IsRegular() || !executable(c.shell) {
+			return c, errors.New("install speech.ps1 next to xixi-voice.exe and check Windows PowerShell")
+		}
+		if os.Getenv("XIXI_CULTURE") == "" {
+			return c, errors.New("set XIXI_CULTURE to an installed recognizer culture")
+		}
+	} else {
+		c.model = os.Getenv("XIXI_MODEL")
+		if f, err := os.Stat(c.model); err != nil || !filepath.IsAbs(c.model) || !f.Mode().IsRegular() || f.Size() == 0 {
+			return c, errors.New("set XIXI_MODEL to an absolute whisper.cpp model path")
+		}
+		for _, tool := range []struct {
+			name string
+			dest *string
+		}{{"whisper-cli", &c.whisper}, {"espeak-ng", &c.espeak}, {"sox", &c.sox}} {
+			p, err := exec.LookPath(tool.name)
+			if err != nil || !executable(p) {
+				return c, fmt.Errorf("%s missing from PATH", tool.name)
+			}
+			*tool.dest = p
+		}
+	}
+	return c, nil
+}
+
+func wav(pcm []byte) []byte {
+	var w bytes.Buffer
+	w.WriteString("RIFF")
+	binary.Write(&w, binary.LittleEndian, uint32(len(pcm)+36))
+	w.WriteString("WAVEfmt ")
+	binary.Write(&w, binary.LittleEndian, []uint32{16, 0x10001, 16000, 32000, 0x100002})
+	w.WriteString("data")
+	binary.Write(&w, binary.LittleEndian, uint32(len(pcm)))
+	w.Write(pcm)
+	return w.Bytes()
+}
+
+func decodeWAV(b []byte) []byte {
+	if len(b) < 44 || string(b[:4]) != "RIFF" || string(b[8:12]) != "WAVE" || int(binary.LittleEndian.Uint32(b[4:8])) != len(b)-8 {
+		return nil
+	}
+	good := false
+	for b = b[12:]; len(b) >= 8; {
+		n := int(binary.LittleEndian.Uint32(b[4:8]))
+		if n < 0 || n > len(b)-8 {
+			return nil
+		}
+		switch string(b[:4]) {
+		case "fmt ":
+			good = n >= 16 && bytes.Equal(b[8:24], wav(nil)[20:36])
+		case "data":
+			if !good || n%2 != 0 || n > maxOutput {
+				return nil
+			}
+			return b[8 : 8+n]
+		}
+		n += n % 2
+		if n > len(b)-8 {
+			return nil
+		}
+		b = b[8+n:]
+	}
+	return nil
+}
+
+func read(path string, limit int64) []byte {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(b)) > limit {
+		return nil
+	}
+	return b
+}
+
+func speech(c config, ctx context.Context, dir, action string) error {
+	cmd := exec.CommandContext(ctx, c.shell, "-NoProfile", "-NonInteractive", "-File", c.script, "-Action", action)
+	cmd.Dir = dir
+	if action == "check" {
+		cmd.Stdout = os.Stdout
+	}
+	return cmd.Run()
+}
+
+func recognize(ctx context.Context, c config, dir string) (string, int) {
+	var err error
+	if c.windows {
+		err = speech(c, ctx, dir, "recognize")
+	} else {
+		lang := os.Getenv("XIXI_LANGUAGE")
+		if lang == "" {
+			lang = "auto"
+		}
+		cmd := exec.CommandContext(ctx, c.whisper, "-m", c.model, "-l", lang, "-f", "input.wav", "-otxt", "-of", "transcript", "-nt")
+		cmd.Dir = dir
+		err = cmd.Run()
+	}
+	if err != nil {
+		var exit *exec.ExitError
+		if c.windows && errors.As(err, &exit) && exit.ExitCode() == noSpeech {
+			return "", noSpeech
+		}
+		return "", asrFailure
+	}
+	raw := read(filepath.Join(dir, "transcript.txt"), 8192)
+	if raw == nil || !utf8.Valid(raw) {
+		return "", asrFailure
+	}
+	text := strings.TrimSpace(strings.TrimPrefix(string(raw), "\ufeff"))
+	if text == "" || strings.HasPrefix(text, "[") || strings.HasPrefix(text, "(") {
+		return "", noSpeech
+	}
+	if utf8.RuneCountInString(text) > 2000 {
+		return "", asrFailure
+	}
+	return text, 0
+}
+
+// Bound stdout even if an agent prints diagnostics or leaves a pipe open.
+type replyBuffer struct{ bytes.Buffer }
+
+func (b *replyBuffer) Write(p []byte) (int, error) {
+	if b.Len()+len(p) > 8192 {
+		return 0, errors.New("reply too large")
+	}
+	return b.Buffer.Write(p)
+}
+
+func ask(ctx context.Context, c config, dir, text string) (string, int) {
+	ctx, cancel := context.WithTimeout(ctx, 38*time.Second)
+	defer cancel()
+	var args []string
+	if c.mode == "hermes" {
+		prompt := "Give a brief spoken reply in the speaker's language. Answer only. Do not use tools or take actions.\n" + text
+		if os.WriteFile(filepath.Join(dir, "prompt"), []byte(prompt), 0600) != nil {
+			return "", agentFailure
+		}
+		args = []string{"chat", "-Q", "--oneshot", "--query-file", "prompt", "--toolsets", "clarify", "--max-turns", "1"}
+	}
+	cmd := exec.CommandContext(ctx, c.agent, args...)
+	cmd.Dir = dir
+	if c.mode != "hermes" {
+		cmd.Stdin = strings.NewReader(text + "\n")
+	}
+	var output replyBuffer
+	cmd.Stdout = &output
+	cmd.WaitDelay = time.Second
+	wait := cmd.Run()
+	buf := output.Bytes()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "", agentTimeout
+	}
+	reply := strings.TrimSpace(string(buf))
+	if wait != nil || len(buf) > 8192 || !utf8.Valid(buf) || reply == "" || utf8.RuneCount(buf) > 1500 {
+		return "", agentFailure
+	}
+	return reply, 0
+}
+
+func synthesize(ctx context.Context, c config, dir, reply string) []byte {
+	if c.windows {
+		if os.WriteFile(filepath.Join(dir, "reply.txt"), []byte(reply), 0600) != nil || speech(c, ctx, dir, "speak") != nil {
+			return nil
+		}
+		return decodeWAV(read(filepath.Join(dir, "output.wav"), maxOutput+4096))
+	}
+	voice := os.Getenv("XIXI_VOICE")
+	if voice == "" {
+		voice = "en"
+	}
+	cmd := exec.CommandContext(ctx, c.espeak, "-v", voice, "-b", "1", "-w", "output.wav", "--stdin")
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(reply + "\n")
+	if cmd.Run() != nil {
+		return nil
+	}
+	cmd = exec.CommandContext(ctx, c.sox, "output.wav", "-t", "raw", "-r", "16000", "-c", "1", "-b", "16", "-e", "signed-integer", "-L", "output.pcm")
+	cmd.Dir = dir
+	if cmd.Run() != nil {
+		return nil
+	}
+	return read(filepath.Join(dir, "output.pcm"), maxOutput)
+}
+
+func turn(ctx context.Context, c config, r io.Reader, w io.Writer) int {
+	pcm, err := io.ReadAll(io.LimitReader(r, maxInput+1))
+	if err != nil || len(pcm) < 3200 || len(pcm) > maxInput || len(pcm)%2 != 0 {
+		return captureFailure
+	}
+	dir, err := os.MkdirTemp("", "xixi-turn-")
+	if err != nil {
+		return captureFailure
+	}
+	defer os.RemoveAll(dir)
+	if os.WriteFile(filepath.Join(dir, "input.wav"), wav(pcm), 0600) != nil {
+		return captureFailure
+	}
+	text, code := recognize(ctx, c, dir)
+	if code != 0 {
+		return code
+	}
+	reply, code := ask(ctx, c, dir, text)
+	if code != 0 {
+		return code
+	}
+	out := synthesize(ctx, c, dir, reply)
+	if len(out) == 0 || len(out)%2 != 0 || len(out) > maxOutput {
+		return ttsFailure
+	}
+	out = append(out, make([]byte, (640-len(out)%640)%640)...)
+	if _, err = w.Write(out); err != nil {
+		return ttsFailure
+	}
+	return 0
+}
+
+func run() int {
+	c, err := load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
+	defer cancel()
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || os.Args[1] != "-check" {
+			return 2
+		}
+		if c.windows && speech(c, ctx, "", "check") != nil {
+			fmt.Fprintln(os.Stderr, "Check Windows speech installation and script policy")
+			return 1
+		}
+		fmt.Println("Adapter paths checked. Test an actual PTT exchange before reporting readiness.")
+		return 0
+	}
+	return turn(ctx, c, os.Stdin, os.Stdout)
+}
+
+func main() { os.Exit(run()) }

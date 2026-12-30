@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 )
 
@@ -53,10 +55,14 @@ func newVoiceCommand(path string) (*voiceCommand, error) {
 	if err != nil {
 		return nil, errors.New("device: voice command is not available")
 	}
-	if info.IsDir() {
-		return nil, errors.New("device: voice command is a directory")
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("device: voice command must be a regular file")
 	}
-	if info.Mode().Perm()&0o111 == 0 {
+	if runtime.GOOS == "windows" {
+		if !strings.EqualFold(filepath.Ext(absolute), ".exe") {
+			return nil, errors.New("device: Windows voice command must be an .exe")
+		}
+	} else if info.Mode().Perm()&0o111 == 0 {
 		return nil, errors.New("device: voice command is not executable")
 	}
 	return &voiceCommand{path: absolute}, nil
@@ -121,7 +127,6 @@ func (v *voiceCommand) run(ctx context.Context, pcm []byte, volume bool) ([]byte
 				return result.data[4:], errVolume
 			}
 			cancel()
-			v.reap(command)
 			return nil, err
 		}
 		return result.data, nil
@@ -147,6 +152,7 @@ func (v *voiceCommand) wait(command *exec.Cmd, grace time.Duration) error {
 		}
 		return nil
 	case <-time.After(grace):
+		_ = command.Process.Kill()
 		return errors.New("device: voice command did not exit")
 	}
 }
