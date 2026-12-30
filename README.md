@@ -45,7 +45,8 @@ flowchart TD
 
 - **With your own agent** — [Copy the setup request](AGENT-SETUP.md). A new board can be prepared over USB without a phone. Keep private files outside the checkout.
 - **With TavinConnects** — Install the [macOS Hub](plugin/README.md) and flash the firmware and pet pack first. Use **Add device → Find it nearby**, verify the device suffix and pair. The app can scan for 2.4 GHz networks, add or forget saved networks (up to eight), set the Hub WSS URL and device key, and preview, select or replace pets. The agent is selected on the Mac.
-- **Beta access** — A public iOS TestFlight invitation is planned. The Android beta is planned for [tavindevices.com](https://tavindevices.com/). Neither download is required for USB setup.
+- **Beta access** — [Join the public iOS TestFlight group](https://testflight.apple.com/join/44PnQeqK). TavinConnects 1.0.2 (62), with Xixi Gadget BLE and Hub setup, is waiting for Apple Beta App Review; it will appear in TestFlight after approval.
+- **Android** — [Download TavinConnects 1.0.2 (63) APK](https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/releases/download/tavinconnects-android-1.0.2-63/TavinConnects-Android-1.0.2-63.apk). Package `com.skytech.skytech_setup`; APK SHA-256 `5b53ca29902a688bc8e8e75cb4f4fdf57daaea49303e8debb82904e93aecfc0a`. This public beta APK has not been smoke-tested on a physical Android handset. Neither download is required for USB setup.
 
 ## Firmware updates · planned
 
