@@ -201,7 +201,7 @@ func ask(ctx context.Context, c config, dir, text string) (string, int) {
 		if !c.notes {
 			guide := "Meeting recording is unavailable on this connection. Never claim to have started it."
 			if os.Getenv("XIXI_BUTTON_MEETINGS") == "1" {
-				guide = "If the user mentions an upcoming meeting or asks to record, explain briefly in their language: tap the lower button twice, then hold the third press for five seconds until red REC appears. Double-tap to stop. Speech cannot start a recording. Never claim recording has started."
+				guide = "If the user mentions an upcoming meeting or asks to record, explain briefly in their language: tap the lower button twice, then hold the third press for three seconds until red REC appears. Double-tap to stop. Speech cannot start a recording. Never claim recording has started."
 			}
 			guide += modeGuide()
 			prompt = "Give a brief spoken reply in the speaker's language. Answer only. Do not use tools or take actions. " + guide + "\nUser: " + text

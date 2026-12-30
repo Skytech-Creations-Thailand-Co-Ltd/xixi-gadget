@@ -25,7 +25,7 @@ static void ui_unlock(void);
 static lv_obj_t *s_home;
 static lv_obj_t *s_settings, *mode_page, *mode_buttons[2], *mode_hint;
 static lv_obj_t *s_pet_value;
-static lv_obj_t *s_bubble;
+static lv_obj_t *s_bubble, *s_hold_label;
 static lv_obj_t *s_status;
 static lv_obj_t *s_reply_bar;
 static lv_obj_t *s_reply_time;
@@ -389,6 +389,9 @@ static void build_home(lv_obj_t *root) {
     s_bubble = make_label(bubble, "Connecting...", 0xF4F8FF,
                           &lv_font_montserrat_14);
     lv_obj_center(s_bubble);
+    s_hold_label = make_label(bubble, "", 0x77F0D9, &lv_font_montserrat_14);
+    lv_obj_center(s_hold_label);
+    lv_obj_set_hidden(s_hold_label,true);
 
     s_reply_bar = lv_bar_create(s_home);
     lv_obj_set_size(s_reply_bar, 196, 8);
@@ -882,7 +885,7 @@ static const ui_state_map_t s_states[] = {
     { "confirm_t0", "Translate: buttons only?", "Hub live", 1, false },
     { "confirm_t1", "Translate: add voice?", "Hub live", 1, false },
     { "modes_saved", "Mode saved", "Hub live", 1, false },
-    { "requesting", "Starting meeting...", "Hub live", 3, false },
+    { "requesting", "Release now - waiting for Hub", "Hub live", 3, false },
     { "meeting", "REC  Meeting", "Hub live", 2, false },
     { "saving", "Saving meeting...", "Hub live", 3, false },
     { "mode_error", "Mode unavailable", "Hub live", 4, false },
@@ -919,6 +922,21 @@ static const ui_state_map_t * ui_state_lookup(const char * state)
     return &s_states[0];
 }
 
+// Overlay the live status so an early release restores it without guessing.
+void gadget_ui_meeting_countdown(unsigned seconds)
+{
+    if (!ui_lock()) return;
+    if (seconds && !screen_off && !setup_requested && !lv_obj_is_hidden(s_home)) {
+        lv_label_set_text_fmt(s_hold_label,"Hold for meeting   %u",seconds);
+        lv_obj_set_hidden(s_bubble,true);
+        lv_obj_set_hidden(s_hold_label,false);
+    } else {
+        lv_obj_set_hidden(s_hold_label,true);
+        lv_obj_set_hidden(s_bubble,false);
+    }
+    ui_unlock();
+}
+
 /* ---- progress (reply bar) : visible only while speaking ------------------ */
 void gadget_ui_connection(bool wifi, const char * state)
 {
@@ -928,6 +946,8 @@ void gadget_ui_connection(bool wifi, const char * state)
     const ui_state_map_t * map = ui_state_lookup(volume ? "ready" : state);
 
     if (!ui_lock()) return;
+    lv_obj_set_hidden(s_hold_label,true);
+    lv_obj_set_hidden(s_bubble,false);
     if (meeting || confirm) {
         if (screen_off) power_locked(false);
         show_home(NULL);

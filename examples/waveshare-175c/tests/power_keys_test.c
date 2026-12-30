@@ -45,20 +45,32 @@ int main(void)
             assert(!sample(false,true,4));
             assert(!sample(false,false,4));
         }
-        assert(!sample(false,true,168)); // 4.98 s after debounce
+        assert(!sample(false,true,33));
+        assert(meeting_countdown(&keys,now-30000)==3);
+        assert(!sample(false,true,33));
+        assert(meeting_countdown(&keys,now-30000)==2);
+        assert(!sample(false,true,34));
+        assert(meeting_countdown(&keys,now-30000)==1); // 2.97 seconds
         if (full) {
             assert(sample(false,true,1)==KEY_MEETING);
+            assert(!meeting_countdown(&keys,now-30000));
             assert(!sample(false,true,80));
         }
         assert(!sample(false,false,20));
     }
     // A single tap expires. Holding the next press is ordinary PTT.
     assert(!sample(false, true, 3));
-    assert(!sample(false, false, 15));
+    assert(!sample(false, false, 18));
     assert(!sample(false, true, 3));
     assert(!sample(false, false, 4));
-    assert(sample(false, true, 10) == KEY_PTT_DOWN);
+    assert(sample(false, true, 16) == KEY_PTT_DOWN);
     assert(sample(false, false, 4) == KEY_PTT_UP);
+    // A pair of 300 ms taps must not start the mic.
+    for (int i=0;i<2;i++) {
+        assert(!sample(false,true,10));
+        assert(!sample(false,false,4));
+    }
+    assert(sample(false,false,15)==KEY_SETTINGS);
     keys = (power_keys_t){0};
     assert(!sample(false, true, 30));
     assert(!sample(false, false, 4));

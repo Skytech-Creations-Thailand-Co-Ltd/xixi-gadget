@@ -13,11 +13,11 @@ the gesture even when the user only mentions an upcoming meeting.
 
 > User — 我等下要開會。
 >
-> Agent — 快撳兩下下鍵，第三下按住 5 秒。見到紅色 REC 就開始錄音。
+> Agent — 快撳兩下下鍵，第三下按住 3 秒。見到紅色 REC 就開始錄音。
 
 > User — I've got a meeting in a few minutes.
 >
-> Agent — Tap the lower button twice, then hold the third press for five
+> Agent — Tap the lower button twice, then hold the third press for three
 > seconds. Look for the red REC indicator.
 
 If the user asks for an agenda or other help, answer that request. Never
@@ -33,7 +33,7 @@ as `XIXI_BUTTON_MEETINGS=1`. This indicates support, not a live recording.
 | --- | --- |
 | Talk to xixi | Hold the lower button, wait for Listening, speak and release. The Hub asks one configured local agent and plays the answer on the gadget. |
 | Open settings | Double-tap the lower button and release. Allow a brief pause for the gadget to distinguish a third press. |
-| Cancel before recording | Release the third press before five seconds. There should be no red REC indicator. |
+| Cancel before recording | Release the third press before three seconds. There should be no red REC indicator. |
 | Stop recording | Double-tap the lower button while REC is visible. Wait for saving to finish. A disconnect interrupts recording and reconnecting does not resume it. |
 | Find minutes | Check the configured private meeting workspace only with permission. COMPLETE means the audio was saved. HANDLED means the handler succeeded. Verify notes.md before describing its contents. Report INTERRUPTED or HANDOFF_FAILED accurately. |
 | Change volume | On the reference macOS adapter, say “大聲啲” or “volume 75”. This affects the onboard speaker. Verify the displayed level. |

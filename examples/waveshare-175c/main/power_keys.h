@@ -22,7 +22,7 @@
  *   - held for 2 s or more       -> KEY_SLEEP  (reported on release)
  *
  * Lower key (PTT):
- *   - double tap -> settings, third press held 5 s -> meeting, hold -> PTT. The lower key never
+ *   - double tap -> settings, third press held 3 s -> meeting, hold -> PTT. The lower key never
  *     toggles or sleeps the device, it only reports edges.
  *
  * A key that is already down when the state is initialised -- a hold at boot
@@ -50,6 +50,9 @@
 #define POWER_KEYS_DEBOUNCE_US   30000LL
 /* A power press held at least this long puts the device to sleep. */
 #define POWER_KEYS_SLEEP_HOLD_US 2000000LL
+#define MEETING_HOLD_US 3000000LL
+#define TAP_WINDOW_US 420000LL
+#define PTT_HOLD_US 330000LL
 
 /*
  * All zero is a valid, freshly initialised state:
@@ -144,6 +147,8 @@ static inline unsigned power_keys_step(power_keys_t *k, bool power, bool ptt,
                 k->pressed = true;
                 k->press_at = now_us;
                 k->third = k->double_until && k->ptt_change_us <= k->double_until;
+                // Include the stable debounce interval in the advertised hold.
+                if (k->third) k->press_at=k->ptt_change_us;
                 k->double_until=0;
                 k->consumed=false;
                 k->second = k->tap_until && k->ptt_change_us <= k->tap_until;
@@ -159,8 +164,8 @@ static inline unsigned power_keys_step(power_keys_t *k, bool power, bool ptt,
                 k->ptt_down = false;
             }
             else if (k->pressed && !k->third && !k->power_stable) {
-                if (k->second) k->double_until = now_us + 350000;
-                else k->tap_until = now_us + 350000;
+                if (k->second) k->double_until = now_us + TAP_WINDOW_US;
+                else k->tap_until = now_us + TAP_WINDOW_US;
             }
             k->pressed = false;
             k->ptt_armed = true;
@@ -169,11 +174,11 @@ static inline unsigned power_keys_step(power_keys_t *k, bool power, bool ptt,
 
     if (k->pressed && k->third) {
         if (power || k->power_stable) k->consumed=true;
-        if (!k->consumed && ptt && now_us-k->press_at >= 5000000) {
+        if (!k->consumed && ptt && now_us-k->press_at >= MEETING_HOLD_US) {
             k->consumed=true;
             events |= KEY_MEETING;
         }
-    } else if (k->pressed && !k->ptt_down && ptt && now_us - k->press_at >= 180000) {
+    } else if (k->pressed && !k->ptt_down && ptt && now_us - k->press_at >= PTT_HOLD_US) {
         k->ptt_down = true;
         events |= KEY_PTT_DOWN;
     }
@@ -208,4 +213,11 @@ static inline unsigned power_keys_step(power_keys_t *k, bool power, bool ptt,
     }
 
     return events;
+}
+
+static inline unsigned meeting_countdown(const power_keys_t *k, int64_t now_us)
+{
+    if (!k->pressed || !k->third || k->consumed) return 0;
+    int64_t left=MEETING_HOLD_US-(now_us-k->press_at);
+    return left>0 ? (unsigned)((left+999999)/1000000) : 0;
 }

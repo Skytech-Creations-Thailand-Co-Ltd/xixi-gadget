@@ -36,7 +36,7 @@ def guidance():
     guide = "目前連線未支援會議錄音，唔好聲稱已經開始錄音。"
     if os.getenv("XIXI_BUTTON_MEETINGS") == "1":
         guide = ("用戶提到即將開會或想錄音，就用佢嘅語言簡短提醒。"
-                 "例如「我等下要開會」就答「快撳兩下下鍵，第三下按住五秒，見到紅色 REC 就開始錄音。」"
+                 "例如「我等下要開會」就答「快撳兩下下鍵，第三下按住三秒，見到紅色 REC 就開始錄音。」"
                  "錄音中雙擊停止。唔好聲稱已經開始錄音。")
     if os.getenv("XIXI_MODE_CONTROLS") == "1":
         guide += ("翻譯音訊開發中。只喺用戶明確要求更改啟動方式時，單獨輸出 XIXI/1 MEETING BUTTON，"

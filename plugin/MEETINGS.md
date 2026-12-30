@@ -7,7 +7,7 @@ the files will be removed. The Hub does not delete old sessions.
 
 ```mermaid
 flowchart TD
-    P["Tap twice and hold the third press for 5 seconds"] --> G{"Enabled Hub and compatible firmware?"}
+    P["Tap twice and hold the third press for 3 seconds"] --> G{"Enabled Hub and compatible firmware?"}
     G -->|No| I["Unavailable · no recording"]
     G -->|Yes| R["Red REC Meeting on the gadget"]
     R --> M["Onboard mic streams audio over authenticated WSS"]
@@ -21,8 +21,8 @@ flowchart TD
 ## User controls
 
 From Ready, quickly tap the lower button twice and immediately press it
-a third time. Hold that third press for at least **5 seconds**. Releasing
-early cancels. Wait for the red **REC Meeting** indicator before speaking.
+a third time. Hold that third press for at least **3 seconds**. The screen counts down from 3 to 1. Release when the countdown ends.
+Releasing early cancels. Waiting for the Hub does not require holding the button. Wait for the red **REC Meeting** indicator before speaking.
 The onboard microphone streams continuously during the meeting.
 
 Under **Settings → Modes**, Meeting and Translation default to Buttons only.

@@ -210,12 +210,14 @@ void app_main(void) {
 
     power_keys_t keys = {0};
     bool confirm_key=false;
+    unsigned hold_seconds=0;
     while (true) {
         uint32_t pressed = 0;
         if (profile->ops->read_buttons(profile->driver_ctx, &pressed, 0) == OG_OK) {
             bool was_pressed=keys.pressed;
+            int64_t now=esp_timer_get_time();
             unsigned edges = power_keys_step(&keys, pressed & BUTTON_MASK_POWER,
-                                             pressed & BUTTON_MASK_PTT, esp_timer_get_time());
+                                             pressed & BUTTON_MASK_PTT, now);
             if (!was_pressed && keys.pressed && og_voice_confirming()) confirm_key=true;
             if (confirm_key) {
                 edges &= ~(KEY_SETTINGS | KEY_MEETING | KEY_PTT_DOWN | KEY_PTT_UP);
@@ -228,7 +230,16 @@ void app_main(void) {
             }
             // During a meeting the second release stops capture immediately.
             if (keys.double_until && og_voice_double_press()) keys.double_until=0;
-            if (edges & KEY_MEETING) og_voice_request_meeting();
+            unsigned left = confirm_key || og_voice_mode_active() ? 0 : meeting_countdown(&keys,now);
+            if (left != hold_seconds) {
+                ESP_LOGI(TAG,"meeting countdown=%u",left);
+                gadget_ui_meeting_countdown(left);
+                hold_seconds=left;
+            }
+            if (edges & KEY_MEETING) {
+                ESP_LOGI(TAG,"meeting hold_ms=%u",(unsigned)((now-keys.press_at)/1000));
+                og_voice_request_meeting();
+            }
             if ((edges & KEY_SETTINGS) && !og_voice_double_press()) gadget_ui_settings();
             if (edges & KEY_PTT_DOWN) {
                 ESP_LOGI(TAG, "function down");

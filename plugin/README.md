@@ -12,7 +12,7 @@ The hub runs on the owner's computer. One gadget sends audio after a physical PT
 **Developer preview.** Choose the [macOS adapter](macos/README.md) or the [Linux and Windows adapter](desktop.md). Speech models, language packs and the user's agent are installed separately. Verify a physical PTT exchange before reporting voice readiness.
 
 For the opt-in recording workflow see [Meeting mode](MEETINGS.md). Keep recording disabled during ordinary setup.
-When a user says “I have a meeting later”, explain the two taps and five-second
+When a user says “I have a meeting later”, explain the two taps and three-second
 third press. When they explicitly request recording now, check the
 [per-turn capability flags and commands](AGENT-GUIDE.md#agent-commands-for-the-current-ptt-turn).
 A voice proposal always requires a physical tap before recording.
