@@ -22,13 +22,14 @@ static const char *TAG = "og-ui";
 #include "freertos/task.h"
 static bool ui_lock(void);
 static void ui_unlock(void);
-static lv_obj_t *s_home;
+static lv_obj_t *s_home,*volume_page;
 static lv_obj_t *s_settings, *mode_page, *mode_buttons[2], *mode_hint;
 static lv_obj_t *s_pet_value;
 static lv_obj_t *s_bubble, *s_hold_label;
-static lv_obj_t *s_status;
-static lv_obj_t *s_reply_bar;
-static lv_obj_t *s_reply_time;
+static lv_obj_t *s_status, *s_ptt;
+static lv_obj_t *s_notice;
+static bool notice_visible;
+
 static size_t s_pet_index;
 
 static lv_color_t color(uint32_t rgb) { return lv_color_hex(rgb); }
@@ -50,16 +51,16 @@ static lv_obj_t *make_label(lv_obj_t *parent, const char *text,
     return label;
 }
 
+static bool screen_off;
+static void ui_set_text(lv_obj_t *,const char *);
+#include "companion.inc"
 // A tap previews one original action. Hold to look at a point without swiping.
 static void pet_interact(lv_event_t *event) {
-    static const uint8_t actions[] = {3,4,1,2,7,6,8,5};
-    static unsigned next;
+
     if (pet_view_st != PET_VIEW_ST_IDLE) return;
     lv_event_code_t code = lv_event_get_code(event);
     if (code == LV_EVENT_SHORT_CLICKED) {
-        ESP_LOGI(TAG,"pet pressed");
-        pet_view_play(actions[next], false);
-        next = (next + 1) % sizeof(actions);
+        touch_buddy(event);
     } else if (code == LV_EVENT_LONG_PRESSED) {
         lv_point_t point;
         lv_area_t area;
@@ -67,7 +68,7 @@ static void pet_interact(lv_event_t *event) {
         if (!input) return;
         lv_indev_get_point(input, &point);
         lv_obj_get_coords(pet_view_img, &area);
-        pet_view_look(point.x - area.x1 - 96, point.y - area.y1 - 104);
+        pet_view_look(point.x - (area.x1+area.x2+1)/2, point.y - (area.y1+area.y2+1)/2);
     } else {
         pet_view_end_look();
     }
@@ -92,15 +93,6 @@ static bool change_pet(unsigned index)
     return true;
 }
 
-static void set_pet_value(void)
-{
-    unsigned prev=pet_view_sel;
-    if (!change_pet(s_pet_index)) {
-        pet_view_select(prev);
-        update_pet_labels();
-    }
-}
-
 int32_t gadget_allocate_pet(uint32_t size) {
     if (!pet_view_part || !gallery_start || !ui_lock()) return -1;
     int32_t base=pet_allocate(gallery.slots,gallery_start,pet_view_part->size,size);
@@ -112,9 +104,9 @@ bool gadget_install_slot(int slot,uint32_t base,uint32_t size,uint32_t crc)
 {
     unsigned n;
     pet_entry_t entry;
-    if (slot<0 || slot>=(int)PET_SLOTS || size>PET_MAX_SIZE ||
+    if (slot<0 || slot>=(int)pet_view_count() || size>PET_MAX_SIZE ||
         gadget_allocate_pet(size)!=(int32_t)base ||
-        !read_catalog(base,size,&entry,&n)) return false;
+        !check_look(base,size,&entry,&n)) return false;
     const void *ptr;
     esp_partition_mmap_handle_t handle;
     if (esp_partition_mmap(pet_view_part,base,size,ESP_PARTITION_MMAP_DATA,&ptr,&handle)!=ESP_OK)
@@ -123,13 +115,19 @@ bool gadget_install_slot(int slot,uint32_t base,uint32_t size,uint32_t crc)
     uint8_t *buf=heap_caps_malloc(PET_VIEW_FRAME_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     tinfl_decompressor *inf=heap_caps_malloc(sizeof(*inf),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     bool ok=buf && inf && esp_rom_crc32_le(0,data,size)==crc;
-    for (unsigned i=0;ok && i<88;i++) {
+    uint32_t off[8];unsigned sheets=0;
+    ok=ok && read_growth(base,size,off,&sheets);
+    const uint8_t *all=data;
+    for(unsigned sheet=0;ok && sheet<sheets;sheet++){
+      data=all+off[sheet];
+      for (unsigned i=0;ok && i<88;i++) {
         uint32_t start=pet_view_ld32(data+16+i*4);
         size_t len=pet_view_ld32(data+20+i*4)-start,out=PET_VIEW_FRAME_BYTES;
         tinfl_init(inf);
         ok=tinfl_decompress(inf,data+start,&len,buf,buf,&out,TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF)==TINFL_STATUS_DONE &&
            out==PET_VIEW_FRAME_BYTES;
         if (!(i%8)) vTaskDelay(1);
+    }
     }
     free(buf);
     free(inf);
@@ -151,11 +149,21 @@ bool gadget_install_slot(int slot,uint32_t base,uint32_t size,uint32_t crc)
     return ok;
 }
 
-cJSON *gadget_pet_reply(const char *id)
+#include "pet_sync.h"
+cJSON *gadget_pet_reply(const char *id, unsigned slot, uint32_t crc, uint32_t size)
 {
     if (!ui_lock()) return NULL;
     unsigned n=pet_view_count(), i=0;
+    if (slot) {
+        pet_sync_info_t info;
+        if (!pet_info(slot-1, &info) || info.crc != crc || info.size != size) {
+            ui_unlock();
+            return NULL;
+        }
+        id = pets[slot-1].id;
+    }
     if (id) {
+        if (slot) i = slot-1;
         while (i<n && strcmp(id,pets[i].id)) ++i;
         unsigned prev=pet_view_sel;
         if (i==n || !change_pet(i)) {
@@ -167,7 +175,8 @@ cJSON *gadget_pet_reply(const char *id)
     cJSON *root=occupied(pet_view_sel)?cJSON_CreateObject():NULL;
     if (root) {
         cJSON_AddStringToObject(root,"selected",pets[pet_view_sel].id);
-        cJSON_AddNumberToObject(root,"slot_count",PET_SLOTS);
+        cJSON_AddNumberToObject(root,"slot_count",pet_view_count());
+        cJSON_AddNumberToObject(root,"selected_slot",pet_view_sel+1);
         unsigned lo=0,hi=PET_MAX_SIZE/4096;
         while (lo<hi) {
             unsigned mid=(lo+hi+1)/2;
@@ -180,7 +189,11 @@ cJSON *gadget_pet_reply(const char *id)
             if (!occupied(i)) continue;
             cJSON *item=cJSON_CreateObject();
             cJSON_AddNumberToObject(item,"slot",i+1);
-            if (gallery.slots[i].size) cJSON_AddNumberToObject(item,"crc32",gallery.slots[i].crc);
+            pet_sync_info_t info;
+            if (pet_info(i, &info)) {
+                cJSON_AddNumberToObject(item,"crc32",info.crc);
+                cJSON_AddNumberToObject(item,"size",info.size);
+            }
             cJSON_AddStringToObject(item,"id",pets[i].id);
             cJSON_AddStringToObject(item,"name",pets[i].name);
             cJSON_AddItemToArray(list,item);
@@ -193,6 +206,7 @@ cJSON *gadget_pet_reply(const char *id)
 static void show_home(lv_event_t *event) {
     (void)event;
     if (mode_page) lv_obj_set_hidden(mode_page,true);
+    if (volume_page) lv_obj_set_hidden(volume_page,true);
     lv_obj_set_hidden(s_settings, true);
     lv_obj_set_hidden(s_home, false);
 }
@@ -205,20 +219,6 @@ void gadget_ui_settings(void) {
         ESP_LOGI(TAG, "double press settings");
     }
     ui_unlock();
-}
-
-static void pet_previous(lv_event_t *event) {
-    (void)event;
-    if (!occupied(pet_view_sel)) return;
-    do { s_pet_index=(s_pet_index+PET_SLOTS-1)%PET_SLOTS; } while (!occupied(s_pet_index));
-    set_pet_value();
-}
-
-static void pet_next(lv_event_t *event) {
-    (void)event;
-    if (!occupied(pet_view_sel)) return;
-    do { s_pet_index=(s_pet_index+1)%PET_SLOTS; } while (!occupied(s_pet_index));
-    set_pet_value();
 }
 
 static lv_obj_t *make_action(lv_obj_t *parent, const char *text,
@@ -367,13 +367,6 @@ static void build_home(lv_obj_t *root) {
     lv_obj_set_style_pad_all(s_home, 0, 0);
     lv_obj_set_style_border_width(s_home, 0, 0);
 
-    s_connection = make_label(s_home, "WiFi OFF", 0xFF6868, &lv_font_montserrat_14);
-    lv_obj_align(s_connection, LV_ALIGN_TOP_MID, -46, 34);
-    lv_obj_t *divider = make_label(s_home, "|", 0xAFC0D9, &lv_font_montserrat_14);
-    lv_obj_align(divider, LV_ALIGN_TOP_MID, 0, 34);
-    s_hub_link = make_label(s_home, "Hub OFF", 0xFF6868, &lv_font_montserrat_14);
-    lv_obj_align(s_hub_link, LV_ALIGN_TOP_MID, 48, 34);
-
     pet_view_create(s_home);
     if (pet_view_img) {
         lv_obj_set_clickable(pet_view_img, true);
@@ -382,33 +375,30 @@ static void build_home(lv_obj_t *root) {
         lv_obj_add_event_cb(pet_view_img, pet_interact, LV_EVENT_RELEASED, NULL);
         lv_obj_add_event_cb(pet_view_img, pet_interact, LV_EVENT_PRESS_LOST, NULL);
     }
-    lv_obj_t *bubble = lv_obj_create(s_home);
-    lv_obj_set_size(bubble, 286, 68);
-    lv_obj_set_pos(bubble, 90, 288);
-    style_panel(bubble, 0x17263C, 18);
-    s_bubble = make_label(bubble, "Connecting...", 0xF4F8FF,
-                          &lv_font_montserrat_14);
+    life_build();
+    lv_timer_create(life_draw,200,NULL);
+    s_connection = make_label(s_home, "WiFi OFF", 0xFF6868, &lv_font_montserrat_14);
+    lv_obj_align(s_connection, LV_ALIGN_TOP_MID, -46, 30);
+    lv_obj_t *divider = make_label(s_home, "|", 0xAFC0D9, &lv_font_montserrat_14);
+    lv_obj_align(divider, LV_ALIGN_TOP_MID, 0, 30);
+    s_hub_link = make_label(s_home, "Hub OFF", 0xFF6868, &lv_font_montserrat_14);
+    lv_obj_align(s_hub_link, LV_ALIGN_TOP_MID, 48, 30);
+
+    s_ptt = make_label(s_home,"Hold PTT to talk",0xAFC0D9,&lv_font_montserrat_14);
+    lv_obj_align(s_ptt,LV_ALIGN_BOTTOM_MID,0,-30);
+    s_notice = lv_obj_create(s_home);
+    lv_obj_set_size(s_notice, 316, 60);
+    lv_obj_align(s_notice, LV_ALIGN_BOTTOM_MID, 0, -68);
+    style_panel(s_notice, 0x17263C, 18);
+    lv_obj_set_style_pad_all(s_notice, 0, 0);
+    s_bubble = make_label(s_notice, "", 0xF4F8FF, &lv_font_montserrat_14);
     lv_obj_center(s_bubble);
-    s_hold_label = make_label(bubble, "", 0x77F0D9, &lv_font_montserrat_14);
+    s_hold_label = make_label(s_notice, "", 0x77F0D9, &lv_font_montserrat_14);
     lv_obj_center(s_hold_label);
-    lv_obj_set_hidden(s_hold_label,true);
-
-    s_reply_bar = lv_bar_create(s_home);
-    lv_obj_set_size(s_reply_bar, 196, 8);
-    lv_obj_align(s_reply_bar, LV_ALIGN_BOTTOM_MID, 0, -78);
-    lv_bar_set_range(s_reply_bar, 0, 100);
-    lv_bar_set_value(s_reply_bar, 0, LV_ANIM_OFF);
-    lv_obj_set_style_bg_color(s_reply_bar, color(0x243550), LV_PART_MAIN);
-    lv_obj_set_style_bg_color(s_reply_bar, color(0x58DCCB), LV_PART_INDICATOR);
-    lv_obj_set_hidden(s_reply_bar, true);
-    s_reply_time = make_label(s_home, "", 0xAFC0D9,
-                              &lv_font_montserrat_14);
-    lv_obj_align(s_reply_time, LV_ALIGN_BOTTOM_MID, 0, -56);
-    lv_obj_set_hidden(s_reply_time, true);
-
-    s_status = make_label(s_home, "Hold the physical button to talk",
-                          0xAFC0D9, &lv_font_montserrat_14);
-    lv_obj_align(s_status, LV_ALIGN_BOTTOM_MID, 0, -30);
+    s_status = make_label(s_notice, "", 0xAFC0D9, &lv_font_montserrat_14);
+    lv_obj_align(s_status, LV_ALIGN_CENTER, 0, 11);
+    lv_obj_set_hidden(s_hold_label, true);
+    lv_obj_set_hidden(s_notice, true);
 }
 
 static void make_setting_row(lv_obj_t *parent, int y, const char *heading,
@@ -427,7 +417,7 @@ static void make_setting_row(lv_obj_t *parent, int y, const char *heading,
 }
 
 /* Serialised by the display lock, also held during LVGL timer callbacks. */
-static bool screen_off;
+
 static void power_locked(bool sleep)
 {
     if (sleep) {
@@ -439,6 +429,7 @@ static void power_locked(bool sleep)
             return;
         }
         ESP_LOGI(TAG, "deep sleep, wake with PWR");
+        life_wait(life_flush());
         bsp_display_backlight_off();
         esp_deep_sleep_start();
         return;
@@ -613,6 +604,7 @@ static void build_modes(void)
     lv_obj_align(back,LV_ALIGN_TOP_MID,0,364);
 }
 
+#include "volume.inc"
 static void settings_tick(lv_timer_t *timer)
 {
     (void)timer;
@@ -664,6 +656,7 @@ static void settings_tick(lv_timer_t *timer)
     }
 #ifdef OG_J26
     extern bool j26_active(void);
+
     const char *route=j26_active()?"SC-J26":"Built-in mic + speaker";
     if (strcmp(lv_label_get_text(s_audio_text),route)) lv_label_set_text(s_audio_text,route);
 #endif
@@ -698,13 +691,6 @@ static void build_settings(lv_obj_t *root) {
     lv_obj_set_width(s_pet_value,158);
     lv_label_set_long_mode(s_pet_value,LV_LABEL_LONG_DOT);
     lv_obj_align(s_pet_value, LV_ALIGN_BOTTOM_LEFT, 16, -12);
-    lv_obj_t *previous = make_action(pet_row, "PREV", pet_previous);
-    lv_obj_set_size(previous, 68, 36);
-    lv_obj_align(previous, LV_ALIGN_RIGHT_MID, -92, 6);
-    lv_obj_t *next = make_action(pet_row, "NEXT", pet_next);
-    lv_obj_set_size(next, 68, 36);
-    lv_obj_align(next, LV_ALIGN_RIGHT_MID, -12, 6);
-
 #ifdef OG_J26
     extern bool j26_active(void);
     make_setting_row(s_settings, 202, "AUDIO ROUTE", j26_active()?"SC-J26":"Built-in mic + speaker");
@@ -715,7 +701,12 @@ static void build_settings(lv_obj_t *root) {
 #endif
     lv_obj_t *setup = make_action(s_settings, paired_before ? "App connect" : "Phone setup", phone_setup);
     s_setup_button=setup;
+    lv_obj_t *vol=make_action(s_settings,"VOLUME",show_volume);
+    lv_obj_set_size(vol,105,44);
+    lv_obj_set_pos(vol,285,212);
+    lv_obj_set_style_bg_color(vol,color(0x1D3450),0);
     build_modes();
+    build_volume();
     lv_timer_create(settings_tick,500,NULL);
     reset_button=make_action(s_settings,"Reset pairing",ask_reset);
     lv_obj_set_size(reset_button,144,44);
@@ -770,6 +761,7 @@ void gadget_ui_init(void) {
     build_settings(root);
     if (!paired_before && !agent_setup_saved()) show_setup_qr();
     ESP_LOGI(TAG, "boot phone setup=%d", onboarding);
+    life_draw(NULL);
     update_pet_labels();
     lv_obj_set_scrollable(root, false);
     lv_obj_set_scrollable(s_home, false);
@@ -779,17 +771,10 @@ void gadget_ui_init(void) {
 
 void gadget_ui_set_reply_progress(uint8_t percent, uint16_t seconds_left,
                                   bool estimated) {
-    if (s_reply_bar == NULL || s_reply_time == NULL ||
-        bsp_display_lock(1) != ESP_OK) return;
-    if (percent > 100) percent = 100;
-    lv_bar_set_value(s_reply_bar, percent, LV_ANIM_OFF);
-    lv_obj_set_hidden(s_reply_bar, false);
-    uint16_t minutes = seconds_left / 60;
-    uint16_t seconds = seconds_left % 60;
-    lv_label_set_text_fmt(s_reply_time, "%s%u:%02u",
-                          estimated ? "~" : "", minutes, seconds);
-    lv_obj_set_hidden(s_reply_time, false);
-    bsp_display_unlock();
+    // Playback keeps reporting progress. The speaking animation owns the display.
+    (void)percent;
+    (void)seconds_left;
+    (void)estimated;
 }
 
 /* =============================================================================
@@ -927,17 +912,22 @@ void gadget_ui_meeting_countdown(unsigned seconds)
 {
     if (!ui_lock()) return;
     if (seconds && !screen_off && !setup_requested && !lv_obj_is_hidden(s_home)) {
+        ui_show(s_ptt,false);
+        ui_show(s_notice,true);
+        ui_show(s_status,false);
         lv_label_set_text_fmt(s_hold_label,"Hold for meeting   %u",seconds);
         lv_obj_set_hidden(s_bubble,true);
         lv_obj_set_hidden(s_hold_label,false);
     } else {
         lv_obj_set_hidden(s_hold_label,true);
         lv_obj_set_hidden(s_bubble,false);
+        ui_show(s_notice,notice_visible);
+        ui_show(s_ptt,!notice_visible);
     }
     ui_unlock();
 }
 
-/* ---- progress (reply bar) : visible only while speaking ------------------ */
+// Normal PTT states are communicated entirely by the pet.
 void gadget_ui_connection(bool wifi, const char * state)
 {
     bool confirm=state && !strncmp(state,"confirm_",8);
@@ -953,17 +943,23 @@ void gadget_ui_connection(bool wifi, const char * state)
         show_home(NULL);
     }
     lv_obj_set_style_text_color(s_bubble,color(meeting?0xFF6868:0xF4F8FF),LV_PART_MAIN);
+    snprintf(voice_hint,sizeof voice_hint,"%s",meeting?"REC":map->hint);
     pet_view_state(map->pet);
     hub_linked = strcmp(map->key, "connecting") && strcmp(map->key, "offline") &&
                  strcmp(map->key, "link_error") && strcmp(map->key, "error");
     update_links(wifi);
     ui_set_text(s_bubble, volume ? state : map->hint);           /* short state hint */
-    ui_set_text(s_status, confirm ? "Tap lower key to confirm (10s)" : meeting ? "Double press to stop" : map->pet == 2 && wifi ? "Hold to talk, release to send" : "Hold PTT to talk");  /* physical PTT instruction */
-
-    if (!map->speaking) {
-        ui_show(s_reply_bar, false);
-        ui_show(s_reply_time, false);
-    }
+    bool animation = !strcmp(map->key,"ready") || !strcmp(map->key,"listening") ||
+                     !strcmp(map->key,"thinking") || !strcmp(map->key,"buffering") ||
+                     map->speaking;
+    notice_visible = volume || !animation || !pet_view_img || !occupied(pet_view_sel);
+    ui_set_text(s_status, confirm ? "Tap lower key to confirm (10s)" :
+                          meeting ? "Double press to stop" : "");
+    lv_obj_align(s_bubble, LV_ALIGN_CENTER, 0, confirm || meeting ? -11 : 0);
+    ui_set_text(s_ptt,!strcmp(map->key,"listening") ? "Release PTT to send" : "Hold PTT to talk");
+    ui_show(s_ptt,!notice_visible);
+    ui_show(s_status,confirm || meeting);
+    ui_show(s_notice,notice_visible);
     ui_unlock();
 }
 

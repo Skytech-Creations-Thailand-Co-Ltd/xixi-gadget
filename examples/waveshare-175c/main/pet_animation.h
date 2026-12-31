@@ -6,7 +6,7 @@
 
 // Included by pet_view.h after the frame decoder and LVGL widget globals.
 #define PET_VIEW_COLS         8u   /* frames per sheet row                   */
-#define PET_VIEW_ROWS         9u   /* sheet rows                            */
+#define PET_VIEW_ROWS         18u   /* sheet rows                            */
 #define PET_VIEW_STATES       5u   /* pet states                            */
 #define PET_VIEW_PLAY_REPEAT  3u   /* preview repeats before falling to idle*/
 #define PET_VIEW_HIDDEN_POLL  100u /* poll period while hidden (ms)         */
@@ -32,6 +32,9 @@ static const pet_view_row_t pet_view_rows[PET_VIEW_ROWS] = {
     { 6,  150,  260, NULL },                  /* 6 wait    */
     { 6,  120,  220, NULL },                  /* 7 running */
     { 6,  150,  280, NULL },                  /* 8 review  */
+    {8,150,200,NULL},{8,150,200,NULL},
+    {8,130,340,NULL},{8,250,500,NULL},{8,570,920,NULL},
+    {8,130,350,NULL},{8,130,330,NULL},{6,140,300,NULL},{1,2900,2900,NULL},
 };
 
 /* state -> row: idle, wave, waiting, review, failed */
@@ -76,9 +79,10 @@ static inline void pet_view_arm(uint32_t due, uint32_t now)
 }
 
 /* show one frame and schedule the end of its slot */
+static unsigned power_frame;
 static inline void pet_view_present(uint8_t row, uint8_t col, uint32_t slot)
 {
-    pet_view_frame = (int)row * (int)PET_VIEW_COLS + (int)col;
+    pet_view_frame = row==17?134+power_frame:(int)row * (int)PET_VIEW_COLS + (int)col;
 
     pet_view_show_frame();
     uint32_t t1 = lv_tick_get();
@@ -135,7 +139,7 @@ static inline void pet_view_timer_cb(lv_timer_t *timer)
     if (col >= r->frames) {
         col = 0u;
         rep = (uint8_t)(rep + 1u);
-        if (!pet_view_anim_loop && rep >= PET_VIEW_PLAY_REPEAT) {
+        if (!pet_view_anim_loop && rep >= (flight_size ? 1u : PET_VIEW_PLAY_REPEAT)) {
             finished = true;   /* preview done -> idle */
         }
     }
@@ -193,7 +197,7 @@ static inline unsigned pet_view_state(unsigned state)
  * idle animation; with loop == true the row repeats indefinitely. */
 static inline unsigned pet_view_play(unsigned row, bool loop)
 {
-    if (row >= PET_VIEW_ROWS) {
+    if (row >= PET_VIEW_ROWS || (row>=11 && !extra_active())) {
         return pet_view_anim_row;                   /* unknown row: ignore */
     }
 

@@ -14,7 +14,7 @@ The USB helper uses POSIX file permissions. A Windows Hub can use TavinConnects 
 
 Check the board profile, flash size and partition table first. Never write these two NVS images to an existing installation. They replace Wi-Fi, pairing and Hub storage. For an existing board use its settings and TavinConnects instead.
 
-1. Activate ESP-IDF 5.5.2 and install Pillow in the Python environment. Set PRIVATE to a new owner-only directory outside any checkout. Use a private editor to create settings.json there with mode 0600. Supply four string fields.
+1. Activate ESP-IDF 5.5.2 and install Pillow and NumPy in the Python environment. Set PRIVATE to a new owner-only directory outside any checkout. Use a private editor to create settings.json there with mode 0600. Supply four string fields.
 
 | Field | Value |
 | --- | --- |
@@ -23,13 +23,14 @@ Check the board profile, flash size and partition table first. Never write these
 | url | Verified wss://hub.example.org/gadget with your own DNS name |
 | key_file | Absolute path to the Hub's owner-only 64-character lowercase hex key file |
 
-2. From the repository root run the following. To choose another default, copy the originals directory outside the checkout, move the chosen entry to the front of pets.json and pass that directory to the packer.
+2. From the repository root, render the factory image in the new private output directory. Use an absolute path for PRIVATE. Generating artwork takes a few minutes. The phone ZIP cannot be written directly to flash.
 
 ```sh
 umask 077
 : "${PRIVATE:?Choose a private directory first}"
 python3 tools/prepare_device.py "$PRIVATE/settings.json" "$PRIVATE/images"
-python3 sdk/assets/pets/xixi_packer.py sdk/assets/pets/originals "$PRIVATE/images/pets.bin"
+renderer="$PWD/sdk/assets/pets/qibao.py"
+(cd "$PRIVATE/images" && python3 "$renderer") || exit 1
 idf.py -C examples/waveshare-175c -D IDF_TARGET=esp32s3 build
 ```
 

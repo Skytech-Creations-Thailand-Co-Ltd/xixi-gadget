@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 #include "pet_allocator.h"
+#include "growth_pack.h"
 #include <stdio.h>
 #include <stddef.h>
 
@@ -27,8 +28,10 @@ extern "C" {
 #define PET_VIEW_ST_WAIT          2u
 #define PET_VIEW_ST_WORKING       3u
 
-#define PET_VIEW_POS_X            137
-#define PET_VIEW_POS_Y            62
+#include "pet_render.h"
+#include "life_scene.h"
+static uint16_t *sky;
+static int floor_y(int h){ return 315-h*3/4; }
 
 #include <string.h>
 #include "esp_heap_caps.h"
@@ -39,40 +42,25 @@ extern "C" {
 #include "nvs.h"
 #include <limits.h>
 static const esp_partition_t *pet_view_part;
-static esp_partition_mmap_handle_t pet_view_mmap_handle;
-static const uint8_t *pet_view_mmap_base;      /* selected pet payload, first byte = cell 0 */
+static uint32_t data_start;
+static uint8_t *frame_scratch;      /* compressed cell */
 static uint32_t pet_view_off[PET_VIEW_CELLS + 1u]; /* partition-relative, selected pet */
 static uint8_t *pet_view_buf[2];               /* alternating PSRAM frame buffers */
-static lv_image_dsc_t pet_view_dsc[2];
+static lv_image_dsc_t pet_canvas;
+static uint16_t *pet_pixels;
 static tinfl_decompressor *pet_view_infl;
 static unsigned pet_view_cur;                  /* buffer currently set as src */
 static uint32_t pet_view_shown;                /* cell index in pet_view_buf[pet_view_cur], UINT32_MAX = none */
 static lv_obj_t *pet_view_img;
 static lv_timer_t *pet_view_timer;
 static unsigned pet_view_sel;
+static unsigned life_scale=1;
 static unsigned pet_view_st;
 static unsigned pet_view_frame;
 
 static inline uint32_t pet_view_ld32(const uint8_t *p)
 {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
-static inline void pet_view_drop_cache(void)
-{
-    for (unsigned i = 0; i < 2u; i++) {
-        lv_image_cache_drop(&pet_view_dsc[i]);
-    }
-}
-
-static inline void pet_view_unmap(void)
-{
-    if (pet_view_mmap_handle != 0) {
-        esp_partition_munmap(pet_view_mmap_handle);
-        pet_view_mmap_handle = 0;
-    }
-    pet_view_mmap_base = NULL;
-    pet_view_shown = UINT32_MAX;
 }
 
 /* Lazy one-time allocations; kept for program lifetime, freed only on partial failure. */
@@ -85,6 +73,10 @@ static esp_err_t pet_view_alloc(void)
                 return ESP_ERR_NO_MEM;
             }
         }
+    }
+    if (!pet_pixels) {
+        pet_pixels=heap_caps_aligned_alloc(64,PET_CANVAS_W*PET_CANVAS_H*2,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+        if (!pet_pixels) return ESP_ERR_NO_MEM;
     }
     if (pet_view_infl == NULL) {
         pet_view_infl = heap_caps_malloc(sizeof(tinfl_decompressor), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -101,11 +93,13 @@ static esp_err_t pet_view_alloc(void)
 typedef struct { char id[25], name[17]; } pet_entry_t;
 static pet_entry_t pets[PET_SLOTS];
 static unsigned builtins;
+static uint32_t flight_size;
 static uint32_t gallery_start;
 typedef struct { uint32_t selected; pet_extent_t slots[PET_SLOTS]; } gallery_t;
 static gallery_t gallery;
+#include "extra.h"
 static bool occupied(unsigned i) { return i<PET_SLOTS && pets[i].id[0]; }
-static unsigned pet_view_count(void) { return PET_SLOTS; }
+static unsigned pet_view_count(void) { return flight_size?1:PET_SLOTS; }
 static void set_upload_entry(unsigned i,pet_entry_t entry) {
     snprintf(entry.id,sizeof(entry.id),"upload-%u",i+1);
     pets[i]=entry;
@@ -144,11 +138,34 @@ static bool read_catalog(int slot, uint32_t limit, pet_entry_t *entries, unsigne
     return true;
 }
 
+static bool read_growth(uint32_t base,uint32_t size,uint32_t *offsets,unsigned *sheets){
+    uint8_t head[36];
+    if(size<414 || esp_partition_read(pet_view_part,base,head,sizeof head)!=ESP_OK)return false;
+    if(!memcmp(head,"XPT2",4)){offsets[0]=0;offsets[1]=size;*sheets=1;return true;}
+    *sheets=7;
+    return growth_index(head,size,offsets);
+}
+static bool check_look(uint32_t base,uint32_t size,pet_entry_t *entry,unsigned *n){
+    uint32_t off[8];unsigned sheets;
+    if(!read_growth(base,size,off,&sheets))return false;
+    for(unsigned i=0;i<sheets;i++)
+        if(!read_catalog(base+off[i],off[i+1]-off[i],entry,n))return false;
+    return true;
+}
+static bool stage_range(uint32_t *base,uint32_t *size){
+    uint32_t off[8];unsigned sheets;
+    if(!read_growth(*base,*size,off,&sheets))return false;
+    unsigned i=sheets==1||!life_scale?0:life_scale-1;
+    *base+=off[i];*size=off[i+1]-off[i];return true;
+}
 static inline esp_err_t pet_view_map(unsigned index)
 {
     if (!occupied(index)) return ESP_ERR_INVALID_ARG;
     bool user=gallery.slots[index].size!=0;
     uint32_t base=user ? gallery.slots[index].base : 0;
+    uint32_t size=gallery.slots[index].size;
+    if(!user && flight_size)size=flight_size;
+    if((user||flight_size) && !stage_range(&base,&size))return ESP_ERR_INVALID_ARG;
     uint32_t offsets[89];
     esp_err_t err = esp_partition_read(pet_view_part, base+16+(user?0:index*88*4),
                                         offsets,sizeof(offsets));
@@ -158,28 +175,11 @@ static inline esp_err_t pet_view_map(unsigned index)
     if (err != ESP_OK) {
         return err;
     }
-    for (unsigned i = 0; i < 2u; i++) {
-        pet_view_dsc[i].header.magic  = LV_IMAGE_HEADER_MAGIC;
-        pet_view_dsc[i].header.cf     = LV_COLOR_FORMAT_RGB565;
-        pet_view_dsc[i].header.flags  = 0;
-        pet_view_dsc[i].header.w      = PET_VIEW_IMG_W;
-        pet_view_dsc[i].header.h      = PET_VIEW_IMG_H;
-        pet_view_dsc[i].header.stride = PET_VIEW_STRIDE;
-        pet_view_dsc[i].data          = pet_view_buf[i];
-        pet_view_dsc[i].data_size     = PET_VIEW_FRAME_BYTES;
-    }
-
-    /* Map only the selected pet payload. */
-    const void *ptr = NULL;
-    esp_partition_mmap_handle_t handle = 0;
-    err = esp_partition_mmap(pet_view_part, begin, end - begin, ESP_PARTITION_MMAP_DATA, &ptr, &handle);
-    if (err != ESP_OK) {
-        return err;
-    }
-    pet_view_unmap();
-    for (unsigned i=0; i<=88; ++i) pet_view_off[i]=offsets[i]-offsets[0];
-    pet_view_mmap_handle = handle;
-    pet_view_mmap_base   = (const uint8_t *)ptr;
+    if(end<=begin || end>pet_view_part->size)return ESP_ERR_INVALID_SIZE;
+    if(!frame_scratch)frame_scratch=heap_caps_malloc(81920,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(!frame_scratch)return ESP_ERR_NO_MEM;
+    for(unsigned i=0;i<=88;i++)pet_view_off[i]=offsets[i]-offsets[0];
+    data_start=begin;
     pet_view_shown       = UINT32_MAX;
     return ESP_OK;
 }
@@ -187,11 +187,15 @@ static inline esp_err_t pet_view_map(unsigned index)
 /* Raw DEFLATE cell -> RGB565 LE frame. True only on a full exact-size inflate. */
 static inline bool pet_view_decode(uint32_t cell, uint8_t *dst)
 {
-    const uint32_t begin = pet_view_off[cell];
-    const uint32_t len   = pet_view_off[cell + 1u] - begin;
+    bool bonus=cell>=88;
+    if(bonus && (!extra_active() || cell>=88+BONUS))return false;
+    const uint32_t *off=bonus?fx_off[life_scale?life_scale-1:0]:pet_view_off;
+    unsigned j=bonus?cell-88:cell;
+    uint32_t begin=off[j],len=off[j+1]-begin;
     size_t in_bytes = len, out_bytes = PET_VIEW_FRAME_BYTES;
+    if(len>81920 || !len || esp_partition_read(pet_view_part,(bonus?fx_data:data_start)+begin,frame_scratch,len)!=ESP_OK)return false;
     tinfl_init(pet_view_infl);
-    tinfl_status st = tinfl_decompress(pet_view_infl, pet_view_mmap_base + begin, &in_bytes,
+    tinfl_status st = tinfl_decompress(pet_view_infl, frame_scratch, &in_bytes,
                                        dst, dst, &out_bytes, TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
     if (st != TINFL_STATUS_DONE || out_bytes != PET_VIEW_FRAME_BYTES) {
         ESP_LOGE("pet_view", "pet %u cell %u inflate failed: status %d, %u/%u bytes",
@@ -203,23 +207,52 @@ static inline bool pet_view_decode(uint32_t cell, uint8_t *dst)
 
 static inline void pet_view_show_frame(void)
 {
-    if (pet_view_img == NULL || pet_view_mmap_base == NULL || pet_view_infl == NULL ||
-        pet_view_sel >= pet_view_count() || pet_view_frame >= PET_VIEW_CELLS) {
+    if (pet_view_img == NULL || frame_scratch == NULL || pet_view_infl == NULL ||
+        pet_view_sel >= pet_view_count() || pet_view_frame >= PET_VIEW_CELLS+BONUS) {
         return;
     }
     const uint32_t cell = pet_view_frame;
-    if (cell == pet_view_shown &&
-        lv_image_get_src(pet_view_img) == &pet_view_dsc[pet_view_cur]) {
-        return;  /* already decoded and displayed */
+    if (cell == pet_view_shown) return;
+    const unsigned next=pet_view_cur^1u;
+    if (!pet_view_decode(cell,pet_view_buf[next])) return;
+    bool first=pet_view_shown==UINT32_MAX;
+    bool custom=gallery.slots[pet_view_sel].size!=0;
+    int w=custom ? 304 : PET_CANVAS_W, h=custom ? 330 : PET_CANVAS_H;
+    static const unsigned sizes[]={100,58,66,76,84,90,96,100};
+    w=(w*sizes[life_scale]/100)&~1;
+    h=(h*sizes[life_scale]/100)&~1;
+    pet_rect_t r;
+    bool changed=pet_render(pet_pixels,w,h,(const uint16_t *)pet_view_buf[next],
+                            first ? NULL : (const uint16_t *)pet_view_buf[pet_view_cur],&r);
+    if(changed && sky){
+        for(int y=r.y0;y<r.y1;y++){
+            uint16_t *to=pet_pixels+y*w;
+            const uint16_t *from=sky+(y+floor_y(h))*LAND+(466-w)/2;
+            for(int x=r.x0;x<r.x1;x++)if(to[x]==0x0043)to[x]=from[x];
+        }
     }
-    const unsigned next = pet_view_cur ^ 1u;
-    lv_image_cache_drop(&pet_view_dsc[next]);  /* before overwriting its buffer */
-    if (!pet_view_decode(cell, pet_view_buf[next])) {
-        return;  /* keep the previous frame on screen */
+    pet_view_cur=next;
+    pet_view_shown=cell;
+    if (!changed) return;
+    lv_image_cache_drop(&pet_canvas);
+    if (first) {
+        pet_canvas.header.magic=LV_IMAGE_HEADER_MAGIC;
+        pet_canvas.header.cf=LV_COLOR_FORMAT_RGB565;
+        pet_canvas.header.w=w;
+        pet_canvas.header.h=h;
+        pet_canvas.header.stride=w*2;
+        pet_canvas.data=(const uint8_t *)pet_pixels;
+        pet_canvas.data_size=w*h*2;
+        lv_image_set_src(pet_view_img,&pet_canvas);
+        lv_obj_set_pos(pet_view_img,(466-w)/2,floor_y(h));
+        lv_obj_invalidate(pet_view_img);
+    } else {
+        lv_area_t a;
+        lv_obj_get_coords(pet_view_img,&a);
+        a.x2=a.x1+r.x1-1; a.y2=a.y1+r.y1-1;
+        a.x1+=r.x0; a.y1+=r.y0;
+        lv_obj_invalidate_area(pet_view_img,&a);
     }
-    pet_view_cur   = next;
-    pet_view_shown = cell;
-    lv_image_set_src(pet_view_img, &pet_view_dsc[next]);
 }
 
 #include "pet_animation.h"
@@ -244,7 +277,7 @@ static bool save_gallery(const gallery_t *next)
 {
     nvs_handle_t h;
     if (nvs_open("og_pet", NVS_READWRITE, &h)!=ESP_OK) return false;
-    bool ok=nvs_set_blob(h,"gallery3",next,sizeof(*next))==ESP_OK && nvs_commit(h)==ESP_OK;
+    bool ok=nvs_set_blob(h,flight_size?"flight1":"gallery3",next,sizeof(*next))==ESP_OK && nvs_commit(h)==ESP_OK;
     nvs_close(h);
     return ok;
 }
@@ -255,8 +288,8 @@ static void restore_gallery(void)
     if (nvs_open("og_pet",NVS_READONLY,&h)!=ESP_OK) return;
     gallery_t stored;
     size_t size=sizeof(stored);
-    if (nvs_get_blob(h,"gallery3",&stored,&size)==ESP_OK && size==sizeof(stored)) {
-        for (unsigned i=0;i<PET_SLOTS;i++) {
+    if (nvs_get_blob(h,flight_size?"flight1":"gallery3",&stored,&size)==ESP_OK && size==sizeof(stored)) {
+        for (unsigned i=0;i<pet_view_count();i++) {
             pet_extent_t e=stored.slots[i];
             pet_entry_t entry;
             unsigned count;
@@ -267,12 +300,12 @@ static void restore_gallery(void)
                 pet_extent_t prior=gallery.slots[j];
                 if (prior.size && e.base<prior.base+prior.size && prior.base<e.base+e.size) valid=false;
             }
-            if (!valid || !read_catalog(e.base,e.size,&entry,&count)) continue;
+            if (!valid || !check_look(e.base,e.size,&entry,&count)) continue;
             gallery.slots[i]=e;
             set_upload_entry(i,entry);
         }
         if (occupied(stored.selected)) gallery.selected=stored.selected;
-    } else {
+    } else if(!flight_size) {
         // A legacy phone upload takes the first unused position, or position ten.
         pet_settings_t pref;
         size=sizeof(pref);
@@ -305,16 +338,22 @@ static bool pet_view_select(unsigned index)
 static void pet_view_create(lv_obj_t *parent)
 {
     pet_view_part=esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, PET_VIEW_PART_NAME);
-    if (!read_catalog(-1,0xa00000,pets,&builtins)) {
-        ESP_LOGE("og-ui","Invalid XPT2 pack");
-        return;
+    uint8_t head[36];
+    if(!pet_view_part || esp_partition_read(pet_view_part,0,head,36)!=ESP_OK)return;
+    if(!memcmp(head,"XPG1",4)){
+        uint32_t total=pet_view_ld32(head+32);
+        if(total>PET_MAX_SIZE || !check_look(0,total,pets,&builtins))return;
+        flight_size=total;
+        strcpy(pets[0].id,"qibao");
+        gallery_start=pet_align(total);load_extra();
+    }else{
+        if(!read_catalog(-1,0xa00000,pets,&builtins))return;
+        gallery_start=pet_align(pet_view_ld32(head+12));
     }
-    uint8_t total[4];
-    if (esp_partition_read(pet_view_part,12,total,4)!=ESP_OK) return;
-    gallery_start=pet_align(pet_view_ld32(total));
     restore_gallery();
+    ESP_LOGI("og-ui","companion factory=%u extras=%d",(unsigned)flight_size,fx_data!=0);
     pet_view_img=lv_image_create(parent);
-    lv_obj_set_pos(pet_view_img,PET_VIEW_POS_X,PET_VIEW_POS_Y);
+
     lv_obj_set_scrollable(pet_view_img,false);
     lv_obj_add_event_cb(pet_view_img,pet_drawn,LV_EVENT_DRAW_POST,NULL);
     pet_view_timer=lv_timer_create(pet_view_timer_cb,1680,NULL);

@@ -39,6 +39,7 @@
 #include <stdint.h>
 
 /* Events reported by power_keys_step(). */
+#define KEY_CARE (1u << 6)
 #define KEY_MEETING (1u << 5)
 #define KEY_SETTINGS (1u << 4)
 #define KEY_TOGGLE   (1u << 0) /* power released in less than 2 s   */
@@ -130,6 +131,11 @@ static inline unsigned power_keys_step(power_keys_t *k, bool power, bool ptt,
 {
     unsigned events = 0u;
 
+    if(k->tap_until && now_us>k->tap_until &&
+       !(ptt && k->ptt_raw && k->ptt_change_us<=k->tap_until)){
+        k->tap_until=0;
+        if(!power && !k->power_stable)events|=KEY_CARE;
+    }
     // Leave a short window after the second release for a third press.
     if (k->double_until && now_us > k->double_until &&
         !(ptt && k->ptt_raw && k->ptt_change_us <= k->double_until)) {

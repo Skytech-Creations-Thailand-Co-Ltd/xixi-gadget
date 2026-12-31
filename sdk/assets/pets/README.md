@@ -1,4 +1,33 @@
-# Original xixi pets
+# Qi Bao Bao · 奇宝宝
+
+![Seven stages of the weather companion](../../../docs/qibao.png)
+
+The egg is drawn by the firmware. After hatching, the sky-blue cloud crown, sun and belly markings change as you care for your companion. The gadget stores progress locally. Each phone checks the current artwork and stage when it connects. A cached preview can be reused if its size and checksum still match.
+
+## Import with TavinConnects
+
+On a build with growth support, download [QiBaoBao.zip](QiBaoBao.zip), connect the gadget and choose **Upload ZIP** in the pet card. Keep the ZIP intact. Replacing artwork preserves growth. The factory-only extra animations are available when the factory look is active.
+
+The ZIP contains seven transparent PNG sheets named `001.png` through `007.png` in order at the root, stored without compression or extra metadata. Each sheet is 1536 × 2288 pixels with eight columns and eleven rows of 192 × 208 cells. Use 7, 8, 8, 4, 5, 8, 6, 6, 6, 8 and 8 frames per row, leaving unused cells transparent. That gives 518 active frames. Keep the ZIP within 24 MiB, each PNG within 12 MiB and the converted growth pack within 5 MiB.
+
+## Rebuild the factory artwork
+
+Run the renderer from this directory with Python 3, Pillow and NumPy. The example uses a new output directory because the renderer overwrites files with matching names.
+
+```sh
+out=$(mktemp -d)
+renderer="$PWD/qibao.py"
+(cd "$out" && python3 "$renderer")
+```
+
+* `qibao.xpt2` is the XPG1 phone preview bundle containing seven XPT2 sheets. Its bytes may differ across compression libraries. The shipped copy matches the bundled app preview.
+* `pets.bin` adds 52 FXD1 frames per stage, giving 882 active frames on the factory image. Use only the generated factory image for the pets partition of a **blank board**. See [initial setup](../../../AGENT-SETUP.md). Rewriting this partition can erase uploaded looks.
+* `preview.png` shows three sample poses across the seven stages. The seven PNGs and ZIP are also regenerated.
+
+## Legacy catalog tools
+
+The following examples target older gallery firmware. Use the renderer above for the current companion.
+
 
 Ten original designs and their animation source are included under the
 repository license. Use Python 3 and Pillow 10.4 or later. Run these commands

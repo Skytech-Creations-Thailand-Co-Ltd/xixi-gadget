@@ -24,16 +24,22 @@ static lv_indev_t *s_touch;
 static esp_codec_dev_handle_t s_speaker;
 static esp_codec_dev_handle_t s_microphone;
 static bool s_audio_open;
-static int s_level = 80;
+static volatile int s_level = 80;
+int xixi_speaker_level(void){return s_level;}
+int xixi_speaker_set(uint8_t command);
 
 // Optional board hook, independent of the version 1 profile ABI.
 // Commands affect only the current session, never stored pairing data.
 int og_board_speaker_volume(uint8_t command)
 {
-    if (!s_audio_open || command > 102) return -1;
+    return xixi_speaker_set(command);
+}
+int xixi_speaker_set(uint8_t command) {
+    if(command>102) return -1;
     int level = command == 101 ? s_level + 10 : command == 102 ? s_level - 10 : command;
     if (level < 0) level = 0;
     if (level > 100) level = 100;
+    if (!s_audio_open) {s_level=level; return level;}
     if (esp_codec_dev_set_out_vol(s_speaker, level) != ESP_CODEC_DEV_OK ||
         esp_codec_dev_set_out_mute(s_speaker, level == 0) != ESP_CODEC_DEV_OK) return -1;
     s_level = level;
@@ -148,10 +154,10 @@ static og_err_t audio_start(void *driver_ctx,
     int volume = 0;
     bool muted = true;
     if (esp_codec_dev_set_out_vol(s_speaker, s_level) != ESP_CODEC_DEV_OK ||
-        esp_codec_dev_set_out_mute(s_speaker, false) != ESP_CODEC_DEV_OK ||
+        esp_codec_dev_set_out_mute(s_speaker, s_level==0) != ESP_CODEC_DEV_OK ||
         esp_codec_dev_get_out_vol(s_speaker, &volume) != ESP_CODEC_DEV_OK ||
         esp_codec_dev_get_out_mute(s_speaker, &muted) != ESP_CODEC_DEV_OK ||
-        muted || volume != s_level) {
+        muted != (s_level==0) || volume != s_level) {
         ESP_LOGE(TAG, "speaker setup failed");
         esp_codec_dev_close(s_speaker);
         esp_codec_dev_close(s_microphone);

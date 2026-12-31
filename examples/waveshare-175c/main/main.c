@@ -73,8 +73,32 @@ static bool hub_load_credentials(void) {
 }
 
 /* Voice session state reported by the og_voice component. */
+#include <stdatomic.h>
+static atomic_bool audio_busy;
+// Capture and playback stacks live in PSRAM. Flash-backed animation frames
+// must only be read on an internal stack. Copy transient volume strings too.
+static portMUX_TYPE voice_mux = portMUX_INITIALIZER_UNLOCKED;
+static char pending_state[64];
+static bool voice_dirty;
+static void render_voice(void) {
+    char state[sizeof pending_state];
+    portENTER_CRITICAL(&voice_mux);
+    bool update=voice_dirty;
+    if (update) {
+        memcpy(state,pending_state,sizeof state);
+        voice_dirty=false;
+    }
+    portEXIT_CRITICAL(&voice_mux);
+    if (update) gadget_ui_connection(setup_wifi_online(),state);
+}
+bool xixi_audio_busy(void) { return atomic_load(&audio_busy) || og_voice_mode_active(); }
 static void voice_state(const char *state) {
-    gadget_ui_connection(setup_wifi_online(), state != NULL ? state : "");
+    atomic_store(&audio_busy,state && (!strcmp(state,"listening") || !strcmp(state,"thinking") ||
+      !strcmp(state,"buffering") || !strcmp(state,"speaking") || !strcmp(state,"meeting")));
+    portENTER_CRITICAL(&voice_mux);
+    strlcpy(pending_state,state ? state : "",sizeof pending_state);
+    voice_dirty=true;
+    portEXIT_CRITICAL(&voice_mux);
 }
 
 /* Reply progress reported by the og_voice component. */
@@ -212,6 +236,7 @@ void app_main(void) {
     bool confirm_key=false;
     unsigned hold_seconds=0;
     while (true) {
+        render_voice();
         uint32_t pressed = 0;
         if (profile->ops->read_buttons(profile->driver_ctx, &pressed, 0) == OG_OK) {
             bool was_pressed=keys.pressed;
@@ -235,6 +260,10 @@ void app_main(void) {
                 ESP_LOGI(TAG,"meeting countdown=%u",left);
                 gadget_ui_meeting_countdown(left);
                 hold_seconds=left;
+            }
+            if ((edges & KEY_CARE) && !confirm_key && !og_voice_mode_active() && !og_voice_confirming()){
+                extern void companion_key(void);
+                companion_key();
             }
             if (edges & KEY_MEETING) {
                 ESP_LOGI(TAG,"meeting hold_ms=%u",(unsigned)((now-keys.press_at)/1000));

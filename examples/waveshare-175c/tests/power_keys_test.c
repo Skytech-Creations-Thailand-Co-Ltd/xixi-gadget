@@ -60,7 +60,7 @@ int main(void)
     }
     // A single tap expires. Holding the next press is ordinary PTT.
     assert(!sample(false, true, 3));
-    assert(!sample(false, false, 18));
+    assert(sample(false, false, 18)==KEY_CARE);
     assert(!sample(false, true, 3));
     assert(!sample(false, false, 4));
     assert(sample(false, true, 16) == KEY_PTT_DOWN);

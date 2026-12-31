@@ -23,7 +23,7 @@ idf.py -C examples/waveshare-175c build
 It targets the 32 MB flash / 8 MB PSRAM Waveshare ESP32-S3 Touch AMOLED 1.75C.
 The board adapter initializes display, touch, buttons, and its built-in audio
 codecs. The reference app includes Wi-Fi, BLE setup, authenticated WSS audio
-and a pet gallery. See [initial provisioning](../AGENT-SETUP.md). SC-J26 is
+and a [growing companion](assets/pets/README.md). See [initial provisioning](../AGENT-SETUP.md). SC-J26 is
 experimental and excluded from the default build.
 
 Custom hardware can add a component with its own profile ID and driver ops.

@@ -1044,3 +1044,4 @@ void setup_ble_open(void)
     setup_ble_timer_arm((uint32_t)SETUP_BLE_WINDOW_SECONDS * 1000U);
     ESP_LOGI(TAG, "setup window open for %d s of idle time", SETUP_BLE_WINDOW_SECONDS);
 }
+bool xixi_phone_connected(void){return s_connected;}

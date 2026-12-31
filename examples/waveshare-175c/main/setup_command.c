@@ -45,7 +45,8 @@
 #include "setup_ble.h"
 #include "wifi_store.h"
 #include "pet_upload.h"
-extern cJSON *gadget_pet_reply(const char *id);
+extern cJSON *gadget_pet_reply(const char *, unsigned, uint32_t, uint32_t);
+extern cJSON *gadget_preview(unsigned, uint32_t, uint32_t, uint32_t);
 
 extern const char *configured_hub_url(void);
 extern bool configure_hub(const char *url, const char *enrollment_code);
@@ -69,7 +70,8 @@ static const char *const setup_capabilities[] = {
     "wifi.join",
     "wifi.list", "modes.get", "modes.set",
     "wifi.forget",
-    "pet.list","pet.select","pet.slots","pet.begin","pet.write","pet.commit","pet.cancel",
+    "life.get","life.set","pet.growth",
+    "pet.list","pet.select","pet.preview","pet.select_slot","pet.slots","pet.begin","pet.write","pet.commit","pet.cancel",
     "wifi.scan",
     "hub.configure",
     "audio.routes",
@@ -531,8 +533,18 @@ bool setup_command(const char *request, char *reply, size_t size)
         return setup_reply_error(reply, size, id, SETUP_CODE_FAILED, "missing op");
     }
 
+    extern bool xixi_audio_busy(void);
+    if (xixi_audio_busy() && (!strcmp(op,"wifi.scan") || !strcmp(op,"j26.scan") ||
+        !strcmp(op,"j26.unpair") || !strcmp(op,"j26.pair") || !strcmp(op,"pet.preview") || !strcmp(op,"pet.begin") ||
+        !strcmp(op,"pet.write") || !strcmp(op,"pet.commit"))) {
+        cJSON_Delete(root);
+        return setup_reply_error(reply,size,id,SETUP_CODE_FAILED,"Audio active. Retry after playback.");
+    }
     setup_op_result_t out;
-    if (!strcmp(op, "phone.unpair")) {
+    if (!strcmp(op,"life.get") || !strcmp(op,"life.set")){
+        extern cJSON *companion_command(cJSON *,bool);
+        out=(setup_op_result_t){companion_command(root,!strcmp(op,"life.set")),SETUP_CODE_FAILED,"Cannot verify companion settings"};
+    } else if (!strcmp(op, "phone.unpair")) {
         const char *serial=NULL, *confirm=NULL;
         char own[40];
         setup_make_device_id(own,sizeof(own));
@@ -577,7 +589,18 @@ bool setup_command(const char *request, char *reply, size_t size)
     } else if (!strcmp(op,"pet.list") || !strcmp(op,"pet.select")) {
         const char *pet_id=NULL;
         bool valid=!strcmp(op,"pet.list") || setup_get_string(root,"pet_id",&pet_id);
-        out=(setup_op_result_t){valid?gadget_pet_reply(pet_id):NULL,SETUP_CODE_FAILED,"Pet unavailable"};
+        out=(setup_op_result_t){valid?gadget_pet_reply(pet_id,0,0,0):NULL,SETUP_CODE_FAILED,"Pet unavailable"};
+    } else if (!strcmp(op,"pet.preview") || !strcmp(op,"pet.select_slot")) {
+        int64_t slot, crc, size, offset;
+        cJSON *result = NULL;
+        if (pet_int(root,"slot",1,PET_SLOTS,&slot) &&
+            pet_int(root,"crc32",0,UINT32_MAX,&crc) && pet_int(root,"size",1,UINT32_MAX,&size)) {
+            if (!strcmp(op,"pet.select_slot"))
+                result = gadget_pet_reply(NULL,slot,crc,size);
+            else if (pet_int(root,"offset",0,81919,&offset))
+                result = gadget_preview(slot-1,crc,size,offset);
+        }
+        out=(setup_op_result_t){result,SETUP_CODE_FAILED,"Reload pet list"};
     } else if (!strncmp(op,"pet.",4)) {
         out=(setup_op_result_t){pet_upload(op,root),SETUP_CODE_FAILED,"Pet upload rejected"};
     } else if (strcmp(op, "hub.configure") == 0) {

@@ -126,10 +126,34 @@ typedef struct {
     volatile bool headset;
     volatile bool ready;
     volatile bool mic_failed, playback_failed;
+    int64_t last_chunk; unsigned max_chunk_gap;
     uint32_t total, played, rx_seq;
 } og_ctx_t;
 
 static og_ctx_t g_ctx;
+#include <stdatomic.h>
+static atomic_bool chirp;
+extern void companion_answered(void) __attribute__((weak));
+void companion_chirp(void){
+    if(g_ctx.ready)atomic_store(&chirp,true);
+}
+static void soft_chirp(void){
+#ifdef OG_J26
+    extern bool j26_active(void);
+    if(j26_active())return;
+#endif
+    og_audio_format_t fmt={16000,1,16,20000};
+    if(g_ctx.profile->ops->audio_start(g_ctx.profile->driver_ctx,&fmt)!=OG_OK)return;
+    int16_t pcm[320];
+    for(unsigned k=0;k<4 && !g_ctx.ptt_held && g_ctx.ready;k++){
+        for(int i=0;i<320;i++){
+            int phase=i%(k<2?20:16);
+            int wave=phase<8?phase-4:phase<16?12-phase:-4;
+            pcm[i]=(int16_t)(wave*35*(i<160?i:319-i)/160);
+        }
+        if(g_ctx.profile->ops->audio_write(g_ctx.profile->driver_ctx,pcm,320,30)!=OG_OK)break;
+    }
+}
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -238,7 +262,7 @@ static void og_play_task(void *arg)
     og_pcm_t item;
     int peak = 0;
     int64_t playback_start = 0;
-    unsigned gaps = 0;
+    unsigned gaps = 0, worst_write=0, slow_writes=0;
     og_ima_t decoder = {0};
     bool local = false;
     uint32_t offset = 0;
@@ -271,7 +295,8 @@ static void og_play_task(void *arg)
         if (!item.len) {
             ESP_LOGI(TAG, "playback bytes=%u peak=%d ms=%d", (unsigned)g_ctx.played,
                      peak, playback_start ? (int)((esp_timer_get_time() - playback_start) / 1000) : 0);
-            ESP_LOGI(TAG, "playback gaps=%u", gaps);
+            ESP_LOGI(TAG, "playback gaps=%u write_max_ms=%u over20ms=%u", gaps,worst_write,slow_writes);
+            worst_write=slow_writes=0;
             gaps = 0;
             if (peak == 0) g_ctx.playback_failed = true;
             peak = 0;
@@ -280,6 +305,7 @@ static void og_play_task(void *arg)
             if (g_ctx.headset) j26_finish();
 #endif
             if (esp_websocket_client_is_connected(g_ctx.ws)) {
+                if(!g_ctx.playback_failed && g_ctx.played && g_ctx.played==g_ctx.total && companion_answered)companion_answered();
                 g_ctx.ready=true;
                 og_set_state(g_ctx.playback_failed ? "speaker_error" : "ready");
             }
@@ -302,6 +328,7 @@ static void og_play_task(void *arg)
             if (val < 0) val = -val;
             if (val > peak) peak = val;
         }
+        int64_t write_start=esp_timer_get_time();
         esp_err_t err =
 #ifdef OG_J26
             g_ctx.headset ? (j26_play((const int16_t*)item.pcm,samples) ? OG_OK : OG_ERR_IO) :
@@ -309,6 +336,9 @@ static void og_play_task(void *arg)
             g_ctx.profile->ops->audio_write(g_ctx.profile->driver_ctx,
                                                         (const int16_t *)item.pcm,
                                                         samples, 100);
+        unsigned write_ms=(unsigned)((esp_timer_get_time()-write_start)/1000);
+        if(write_ms>worst_write) worst_write=write_ms;
+        if(write_ms>20) ++slow_writes;
         if (err != OG_OK) {
             ESP_LOGE(TAG, "audio_write failed: %s", esp_err_to_name(err));
             g_ctx.playback_failed = true;
@@ -342,6 +372,7 @@ static void og_capture_task(void *arg)
                 record_meeting();
                 continue;
             }
+            if(atomic_exchange(&chirp,false) && !g_ctx.ptt_held && g_ctx.ready)soft_chirp();
             if (!g_ctx.ptt_held || !g_ctx.ready) {
                 vTaskDelay(pdMS_TO_TICKS(10));
                 continue;
@@ -486,7 +517,8 @@ static void og_handle_frame(const og_frame_view_t *v)
             og_set_state("speaker_error");
         } else {
             char message[20];
-            snprintf(message, sizeof(message), "Volume %d%%", level);
+            if (level==101 || level==102) snprintf(message,sizeof(message),"Volume %c sent",level==101?'+':'-');
+            else snprintf(message, sizeof(message), "Volume %d%%", level);
             og_set_state(message);
         }
         break;
@@ -498,6 +530,7 @@ static void og_handle_frame(const og_frame_view_t *v)
         g_ctx.played=0;
         g_ctx.playback_failed=false;
         g_ctx.received=0;
+        g_ctx.last_chunk=0; g_ctx.max_chunk_gap=0;
         g_ctx.ima = (v->flags & 16u) != 0;
         if (g_ctx.ima) {
             g_ctx.download_us = esp_timer_get_time();
@@ -506,7 +539,14 @@ static void og_handle_frame(const og_frame_view_t *v)
             og_set_state("buffering");
         } else og_set_state("speaking");
         break;
-    case OG_K_OUTPUT:
+    case OG_K_OUTPUT: {
+        int64_t stamp=esp_timer_get_time();
+        if(g_ctx.last_chunk) {
+            unsigned ms=(unsigned)((stamp-g_ctx.last_chunk)/1000);
+            if(ms>g_ctx.max_chunk_gap) g_ctx.max_chunk_gap=ms;
+        }
+        g_ctx.last_chunk=stamp;
+    }
         if (g_ctx.ima) {
             if (!g_ctx.playback_failed && v->payload_length <= OG_IMA_LIMIT - g_ctx.received) {
                 memcpy(g_ctx.compressed + g_ctx.received, v->payload, v->payload_length);
@@ -535,6 +575,7 @@ static void og_handle_frame(const og_frame_view_t *v)
         } else {
             og_pcm_t end={0};
             if (g_ctx.ima) {
+                ESP_LOGI(TAG,"reply max_chunk_gap_ms=%u",g_ctx.max_chunk_gap);
                 ESP_LOGI(TAG, "reply packed=%u ms=%d", (unsigned)g_ctx.received,
                          (int)((esp_timer_get_time() - g_ctx.download_us) / 1000));
                 if (g_ctx.playback_failed || g_ctx.received != (g_ctx.total+3u)/4u) {

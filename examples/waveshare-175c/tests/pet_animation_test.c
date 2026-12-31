@@ -17,6 +17,8 @@ static int *pet_view_timer=&t,*pet_view_img=&o;
 #define lv_timer_set_period(t,p) (delay=(p))
 static unsigned lv_tick_get(void){return now;}
 #define pet_view_show_frame() (now+=7)
+static unsigned flight_size;
+static bool extra_active(void) { return false; }
 #include "../main/pet_animation.h"
 
 int main(void)

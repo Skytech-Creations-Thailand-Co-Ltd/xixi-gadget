@@ -12,7 +12,9 @@ An open-source voice companion for people who want a physical push-to-talk butto
 
 xixi is a round ESP32-S3 voice companion for your own computer. The gadget handles the button, microphone, speaker and animated pet. The headless **Gadget Connections Hub** on your computer handles speech and calls your chosen agent. You can put the phone away after setup.
 
-![Pom, Sprig, Fenn, Nori, Fig, Pearl, Taro, Pip, Rumi and Miso](docs/pets.png)
+![Qi Bao Bao grows from left to right, runs and makes a rainbow](docs/qibao.png)
+
+**Qi Bao Bao (奇宝宝)** hatches from an egg and grows through seven stages. Tap the screen or talk to your agent to care for it. Progress lives on the gadget. [Get the seven-sheet ZIP](sdk/assets/pets/QiBaoBao.zip) or [render your own](sdk/assets/pets/README.md).
 
 ## How a conversation works
 
@@ -59,15 +61,15 @@ flowchart TD
     V --> Q{"How do you want to configure xixi?"}
     Q -->|"New blank board"| U["Agent prepares Wi-Fi, Hub and pet images for USB"]
     Q -->|"Optional phone setup"| B["TavinConnects pairs over Bluetooth"]
-    B --> C["Choose Wi-Fi, enter Hub URL and key, select a pet"]
+    B --> C["Choose Wi-Fi, enter Hub URL and key, preview your companion"]
     U --> G["Gadget connects to Hub over Wi-Fi"]
     C --> G
     G --> P["Check Ready and test a spoken reply"]
 ```
 
 - **With your own agent** — [Copy the setup request](AGENT-SETUP.md). A new board can be prepared over USB without a phone. Keep private files outside the checkout.
-- **With TavinConnects** — Install the [desktop Hub](plugin/README.md) and flash the firmware and pet pack first. Use **Add device → Find it nearby**, verify the device suffix and pair. The app can scan for 2.4 GHz networks, add or forget saved networks (up to eight), set the Hub WSS URL and device key, and preview, select or replace pets. The agent is selected on the computer.
-- **Beta access** — [Join the public iOS TestFlight group](https://testflight.apple.com/join/44PnQeqK). TavinConnects 1.0.2 (62), with Xixi Gadget BLE and Hub setup, is approved and available to public-link testers.
+- **With TavinConnects** — Install the [desktop Hub](plugin/README.md) and flash the firmware and pet pack first. Use **Add device → Find it nearby**, verify the device suffix and pair. The app can scan for 2.4 GHz networks, add or forget saved networks (up to eight), set the Hub WSS URL and device key, and sync the current preview and upload a replacement ZIP on compatible versions. The agent is selected on the computer.
+- **Beta access** — [Join the public iOS TestFlight group](https://testflight.apple.com/join/44PnQeqK). Check TestFlight for the latest approved build.
 - **Android** — [Download TavinConnects 1.0.2 (63) APK](https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/releases/download/tavinconnects-android-1.0.2-63/TavinConnects-Android-1.0.2-63.apk). Package `com.skytech.skytech_setup`; APK SHA-256 `5b53ca29902a688bc8e8e75cb4f4fdf57daaea49303e8debb82904e93aecfc0a`. This public beta APK has not been smoke-tested on a physical Android handset. Neither download is required for USB setup.
 
 ## Firmware updates · planned
@@ -93,7 +95,7 @@ their first OTA. Pet uploads are a separate operation.
 | Feature | Status |
 | --- | --- |
 | Physical Gadget PTT | Current voice input. Uses the onboard microphone and speaker. |
-| [Ten original animated pets](sdk/assets/pets/README.md) | Included with source art, a renderer and a packer. Replace individual designs or build a custom catalog. |
+| [Growing companion](sdk/assets/pets/README.md) | One pet with seven stages. The factory artwork includes 882 frames. A compatible app can replace its appearance without restarting growth. |
 | [SC-J26 ESP32 SDK](https://github.com/Skychers/ows4gadget-esp32-sdk) | Under development in a separate repository. Earbud pairing, headset PTT and audio routing are outside this release. |
 | [Meeting mode](plugin/MEETINGS.md) | Experimental and off by default. Tap the lower button twice, hold the third press for 3 seconds and check for red REC. Double-tap to stop. [Agent guide](plugin/AGENT-GUIDE.md) |
 | Two-way translation | Deferred until the new headset controls and separate audio paths are available. No translation mode in this build. |

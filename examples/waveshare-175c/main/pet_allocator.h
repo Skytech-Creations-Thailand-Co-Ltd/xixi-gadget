@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 #define PET_SLOTS 10u
-#define PET_MAX_SIZE 2621440u
+#define PET_MAX_SIZE 5242880u
 typedef struct { uint32_t base,size,crc; } pet_extent_t;
 static inline uint32_t pet_align(uint32_t n) { return (n+4095u)&~4095u; }
 
