@@ -6,9 +6,11 @@
 
 An open-source voice companion for people who want a physical push-to-talk button for an agent running on their own computer. **Star the project to support development; watch the repo for updates, and use Issues to shape the roadmap.**
 
-**[▶ Watch the 71-second xixi walkthrough](https://raw.githubusercontent.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/main/docs/assets/xixi-gadget.mp4)** · Mandarin narration · Traditional Chinese captions · MP4, 5.1 MB
+**[▶ Watch the walkthrough · 觀看功能介紹](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/)** · [English (1:21)](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/?lang=en) · [普通話・繁體字幕 (1:11)](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/?lang=zh)
 
-[![Play the xixi gadget walkthrough](docs/assets/social-preview.png)](https://raw.githubusercontent.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/main/docs/assets/xixi-gadget.mp4)
+[![Watch xixi in English or Mandarin · 觀看英文或中文介紹](docs/assets/social-preview.png)](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/)
+
+The player opens in Mandarin for Chinese browser languages and English otherwise. You can switch languages at any time.
 
 The simulated walkthrough covers phone setup, push-to-talk, the desktop Hub and pet growth. The map example uses a custom agent integration. Meeting mode is experimental and off by default.
 
