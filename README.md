@@ -6,9 +6,13 @@
 
 An open-source voice companion for people who want a physical push-to-talk button for an agent running on their own computer. **Star the project to support development; watch the repo for updates, and use Issues to shape the roadmap.**
 
-**Watch the demo:** [Instagram Reel](https://www.instagram.com/reel/Dhj6Xx8vENq/) · [Facebook video](https://facebook.com/reel/1498996534965572/)
+**[▶ Watch the 71-second xixi walkthrough](https://raw.githubusercontent.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/main/docs/assets/xixi-gadget.mp4)** · Mandarin narration · Traditional Chinese captions · MP4, 5.1 MB
 
-[![Watch the xixi gadget demo on Instagram](docs/assets/social-preview.png)](https://www.instagram.com/reel/Dhj6Xx8vENq/)
+[![Play the xixi gadget walkthrough](docs/assets/social-preview.png)](https://raw.githubusercontent.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/main/docs/assets/xixi-gadget.mp4)
+
+The simulated walkthrough covers phone setup, push-to-talk, the desktop Hub and pet growth. The map example uses a custom agent integration. Meeting mode is experimental and off by default.
+
+[Instagram Reel](https://www.instagram.com/reel/Dhj6Xx8vENq/) · [Facebook video](https://facebook.com/reel/1498996534965572/)
 
 xixi is a round ESP32-S3 voice companion for your own computer. The gadget handles the button, microphone, speaker and animated pet. The headless **Gadget Connections Hub** on your computer handles speech and calls your chosen agent. You can put the phone away after setup.
 
