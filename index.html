@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>xixi gadget · Walkthrough</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 70% 25%,#112c40,#060f1f 75%);color:#f5faff;font:16px system-ui,sans-serif;min-height:100vh}
+main{width:min(1120px,94vw,calc(149svh - 150px));min-width:min(94vw,540px);margin:auto;padding:4vh 0}
+header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h1{font-size:30px;letter-spacing:-1px;margin:0}small{color:#72f5cf;font-size:13px;letter-spacing:2px}
+video{width:100%;aspect-ratio:16/9;display:block;background:#060f1f;border:1px solid #294157;border-radius:18px;margin:20px auto}
+button,a{color:#d0e4f3;font:inherit;cursor:pointer}button{padding:10px 16px;background:#172d41;border-radius:28px;border:0}
+button[aria-pressed=true],#sound{color:#081528;background:#72f5cf;font-weight:650}a{text-underline-offset:4px}a:hover{color:#72f5cf}
+p{color:#b0c4da;font-size:14px;line-height:1.55}button:focus-visible,a:focus-visible{outline:3px solid #ffd883;outline-offset:3px}
+@media(max-width:550px){main{padding:20px 0}h1{font-size:23px}button{font-size:14px;padding:10px 12px}small{font-size:10px}footer{font-size:14px}}
+</style>
+<main>
+<header><h1>xixi <small>GADGET</small></h1><nav aria-label="Language"><button id="zh" lang="zh-Hant">中文</button><button id="en" lang="en">English</button></nav></header>
+<video id="film" playsinline controls preload="metadata" aria-label="xixi gadget"></video>
+<footer><button id="sound" hidden>Play</button><a id="save" download>MP4</a><a href="https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget">GitHub ↗</a></footer>
+<p id="note"></p>
+<noscript><a href="xixi-zh.mp4">中文</a> · <a href="xixi-en.mp4">English</a></noscript>
+</main>
+<script>
+const el=id=>document.getElementById(id), v=el('film'), b=el('sound');
+let language,request=0;
+function update(){
+ const zh=language==='zh';
+ b.hidden=!v.paused&&!v.muted&&v.volume>0;
+ b.textContent=v.paused?(zh?'播放影片':'Play video'):(zh?'開啟聲音':'Turn on sound');
+}
+async function start(){
+ const id=++request;
+ v.muted=false;
+ if(!v.volume)v.volume=1;
+ try{await v.play()}catch(err){
+  if(id!==request)return;
+  if(err.name==='NotAllowedError'){
+   v.muted=true;
+   try{await v.play()}catch{}
+  }
+ }
+ update();
+}
+function select(lang,manual){
+ if(language===lang)return;
+ language=lang;
+ const zh=lang==='zh';
+ document.documentElement.lang=zh?'zh-Hant':'en';
+ document.title=zh?'xixi gadget · 功能介紹':'xixi gadget · Walkthrough';
+ for(const l of ['zh','en'])el(l).setAttribute('aria-pressed',String(lang===l));
+ el('note').textContent=zh?'功能模擬 · 普通話旁白及繁體中文字幕。高德地圖為自訂配置，實驗性會議模式預設關閉。':'Simulated walkthrough with English narration and on-screen text. Amap is a custom integration. Experimental meeting mode is off by default.';
+ if(manual)history.replaceState(null,'','?lang='+lang);
+ el('save').textContent=zh?'下載中文版 MP4':'Download English MP4';
+ v.src=el('save').href='xixi-'+lang+'.mp4';
+ start();
+}
+for(const l of ['zh','en'])el(l).onclick=()=>select(l,true);
+b.onclick=start;
+for(const name of ['play','pause','volumechange','ended','error'])v.addEventListener(name,update);
+const override=new URLSearchParams(location.search).get('lang');
+const preferred=(navigator.languages||[])[0]||navigator.language||'en';
+select(['en','zh'].includes(override)?override:/^(zh|yue|cmn)(-|$)/i.test(preferred)?'zh':'en',false);
+</script>
+</html>
