@@ -9,7 +9,7 @@ Choose a trusted, answer-only agent with no automatic approval of tools or side 
 | Variable | Value |
 | --- | --- |
 | XIXI_AGENT | Absolute path to one executable. On Windows this must be an .exe. |
-| XIXI_AGENT_MODE | Default **stdin** sends one UTF-8 question and newline on standard input. The process must exit after writing only its UTF-8 answer on standard output. **hermes** uses the Hermes one-shot CLI with a temporary query file and the clarify toolset. |
+| XIXI_AGENT_MODE | Default **stdin** sends one UTF-8 question and newline on standard input. Windows **dsh** mode is described below. In stdin mode the process must exit after writing only its UTF-8 answer on standard output. **hermes** uses the Hermes one-shot CLI with a temporary query file and the clarify toolset. |
 
 A desktop chat window or an interactive terminal is insufficient. Check the selected executable's interface before enabling it. Never put a shell command, arguments or credentials into XIXI_AGENT. Standard input mode expects the executable to enforce its own tool permissions.
 
@@ -33,27 +33,60 @@ XIXI_LANGUAGE selects the whisper.cpp input language. XIXI_VOICE selects the eSp
 
 ## Windows
 
-Use Windows PowerShell 5.1 with System.Speech and locally installed desktop speech components. Review the helper before running it. Respect the machine's script policy. A blocked script, missing dictation recognizer or unavailable voice needs attention before setup can finish.
+Run from the plugin directory on 64-bit Windows under the same account that will run the Hub. Build the included .NET Framework 4.x helper and the Go adapter together. The helper uses the installed Windows desktop dictation and voice components. No change to PowerShell execution policy is needed. Stop any old adapter before replacing its files. Preserve the existing device key and URL.
 
 ```powershell
 $dir = Join-Path $env:LOCALAPPDATA 'xixi'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+& .\windows\build-speech.cmd "$dir\xixi-speech.exe"
+if ($LASTEXITCODE -ne 0) { throw 'Speech build failed' }
 go build -trimpath -o "$dir\xixi-voice.exe" ./cmd/xixi-voice
 if ($LASTEXITCODE -ne 0) { throw 'Adapter build failed' }
-Copy-Item -LiteralPath .\cmd\xixi-voice\speech.ps1 -Destination $dir
-powershell.exe -NoProfile -NonInteractive -File "$dir\speech.ps1" -Action check
+& "$dir\xixi-speech.exe" list
 ```
 
-Choose a listed recognizer and compatible voice. The following example assumes an installed en-US recognizer and an existing answer-only agent that implements the stdin contract. Replace the example path with the real executable.
+Choose an installed ASR culture with a matching TTS voice. The Windows display language alone is insufficient. Set `XIXI_VOICE` only to override automatic selection with an exact installed voice name. For an existing answer-only stdin executable, replace the example path below. For DSH use the next section instead.
 
 ```powershell
 $env:XIXI_CULTURE = 'en-US'
 $env:XIXI_AGENT = 'C:\Tools\my-agent.exe'
 $env:XIXI_AGENT_MODE = 'stdin'
-& "$dir\xixi-voice.exe" -check
-if ($LASTEXITCODE -ne 0) { throw 'Check the agent and speech components' }
 ```
 
-Set XIXI_VOICE to an exact installed voice name to override automatic matching. A display language alone does not establish dictation support. The default voice must match the selected culture. Keep speech.ps1 alongside xixi-voice.exe.
+### DeepSeek Harness on Windows
+
+Optional PTT-only support for the stock npm CLI `@deepseek-ai/dsh` version `0.1.1-rc.2`. A desktop window or the npm command shim cannot answer the stdin contract. The adapter invokes Node with the CLI entry point, a headless profile and one positional question. The [embedded overlay](cmd/xixi-voice/voice-only.yml) disables stock action tools and session titles. Other versions require review of their plugin IDs. Only use a dedicated, unmodified headless profile with no additional tools or MCP plugins. The overlay is not an OS sandbox.
+
+**Privacy.** The CLI receives the transcript in a process argument, persists sessions and can send text to its configured model provider. Avoid confidential speech. Use the Hub account's own authenticated CLI. Do not put a provider key in the gadget, repository or setup prompt.
+
+```powershell
+$env:XIXI_CULTURE = 'zh-CN' # choose a culture listed above
+$env:XIXI_AGENT_MODE = 'dsh'
+$env:XIXI_AGENT = (Get-Command node.exe -ErrorAction Stop).Source
+$env:XIXI_DSH_CLI = Join-Path (npm.cmd root -g) '@deepseek-ai\dsh\lib\bin.js'
+& $env:XIXI_AGENT $env:XIXI_DSH_CLI --version
+```
+
+### Diagnose silent replies
+
+Run these checks in the **same shell** that will start the Hub. The first test uses synthetic speech only. The second sends a fixed test question to your agent and may use provider quota. Neither uses a microphone or changes pairing.
+
+```powershell
+& "$dir\xixi-voice.exe" -check
+if ($LASTEXITCODE -ne 0) { throw "Speech or setup failed ($LASTEXITCODE)" }
+& "$dir\xixi-voice.exe" -check-agent
+if ($LASTEXITCODE -ne 0) { throw "Agent failed ($LASTEXITCODE)" }
+```
+
+| Result | What to check |
+| --- | --- |
+| 1 | Verify executable paths, CLI version, helper, installed recognizer and voice. |
+| 41 or 47 | Recognition failed or produced no text. Match ASR and voice languages. For other languages set `XIXI_TEST_PHRASE` to a short local test sentence. |
+| 43 | Check headless authentication under the Hub account, correct mode, and nonempty UTF-8 stdout. A desktop login may use different credentials. |
+| 44 | Confirm the selected voice can synthesize 16 kHz mono PCM. |
+| 45 or 46 | Check temporary directory access, input format or agent timeout. |
+
+A successful loopback checks for nonempty speech, not word accuracy. After both checks pass, start the Hub using [step 4](README.md#4-provision-one-device-key-and-start-locally). Preserve the environment for future logins. Never start a second listener on the same ports.
 
 ## Verify the complete path
 

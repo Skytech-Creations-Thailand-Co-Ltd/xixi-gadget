@@ -61,6 +61,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Hub build failed' }
 - The adapter contract is mono signed PCM16 little-endian at 16 kHz in both directions. Emit only raw PCM to stdout, padded to 640-byte frames. No WAV header, prompts or debug output. Complete output within 60 seconds, maximum 1,920,000 bytes. Exit nonzero on failure. Keep the session PTT-only. Do not schedule agent polling, run commands from transcripts or grant file access.
 - Prefer a direct answer for simple requests. The current adapter produces one complete reply. [Fast acknowledgement and background work](../docs/FAST-REPLY.md) is a proposal.
 
+On Windows, [run the local voice loopback and the separate agent probe](desktop.md#diagnose-silent-replies) before provisioning. A Ready indicator alone does not verify the speech pipeline.
+
 ## 4. Provision one device key and start locally
 
 Use a private, owner-readable file containing 32 random bytes encoded as 64 hexadecimal characters. Reuse the existing matching file. The reference firmware stores this credential until replaced. It is sensitive even when the UI calls it an enrollment code. Never place it in a URL, command argument, commit, log, screenshot or agent response. Generate only for a new unprovisioned device.

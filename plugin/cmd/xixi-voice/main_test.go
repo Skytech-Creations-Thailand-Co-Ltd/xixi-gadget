@@ -33,6 +33,11 @@ func TestMain(m *testing.M) {
 		}
 	}
 	switch {
+	case len(args) > 0 && args[0] == "bin.js":
+		if len(args) != 7 || strings.Join(args[1:4], " ") != "--profile headless --patch" || !bytes.Equal(file(args[4]), voiceOnly) || args[5] != "--" || !strings.HasSuffix(args[6], "User: hello & 世界") {
+			os.Exit(94)
+		}
+		fmt.Print("reply")
 	case len(args) == 0 || args[0] == "chat":
 		var text string
 		if len(args) > 0 {
@@ -97,7 +102,7 @@ func fake(t *testing.T) config {
 		t.Fatal(err)
 	}
 	t.Setenv("XIXI_TEST_CHILD", "1")
-	return config{agent: p, whisper: p, espeak: p, sox: p, shell: p}
+	return config{agent: p, whisper: p, espeak: p, sox: p, helper: p}
 }
 
 func TestTurns(t *testing.T) {
@@ -184,21 +189,30 @@ func TestWindowsSpeech(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows only")
 	}
-	script, err := filepath.Abs("speech.ps1")
-	if err != nil {
-		t.Fatal(err)
+	path := os.Getenv("XIXI_TEST_SPEECH_EXE")
+	if path == "" {
+		t.Skip("build the System.Speech helper and set XIXI_TEST_SPEECH_EXE")
 	}
-	shell, err := exec.LookPath("powershell.exe")
-	if err != nil {
-		t.Fatal(err)
+	if !executable(path) {
+		t.Fatal("missing Windows helper")
 	}
-	c := config{windows: true, shell: shell, script: script}
+	c := config{windows: true, helper: path}
 	t.Setenv("XIXI_CULTURE", "en-US")
 	t.Setenv("XIXI_VOICE", "")
 	if speech(c, context.Background(), "", "check") != nil {
 		t.Fatal("Windows speech check failed")
 	}
-	out := synthesize(context.Background(), c, t.TempDir(), "Hello from the gadget.")
+	probeCtx, stop := context.WithTimeout(context.Background(), 25*time.Second)
+	defer stop()
+	if code := probeSpeech(probeCtx, c); code != 0 {
+		t.Fatalf("unpadded speech probe failed: %d", code)
+	}
+	t.Setenv("XIXI_VOICE", "nonexistent-xixi-test-voice")
+	if speech(c, probeCtx, "", "check") == nil {
+		t.Fatal("unavailable voice passed check")
+	}
+	t.Setenv("XIXI_VOICE", "")
+	out := synthesize(probeCtx, c, t.TempDir(), "Hello from the gadget.")
 	if len(out) < 3200 || bytes.Equal(out, make([]byte, len(out))) {
 		t.Fatal("missing synthesized speech")
 	}
@@ -223,5 +237,16 @@ func TestMeetingPhraseIsOrdinarySpeech(t *testing.T) {
 	var output bytes.Buffer
 	if code := turn(context.Background(), c, bytes.NewReader(make([]byte, 3200)), &output); code != 0 || output.Len() < 640 {
 		t.Fatalf("expected ordinary PTT, code %d", code)
+	}
+}
+
+func TestDSHHeadless(t *testing.T) {
+	c := fake(t)
+	c.mode = "dsh"
+	c.cli = "bin.js"
+
+	reply, code := ask(context.Background(), c, t.TempDir(), "hello & 世界")
+	if code != 0 || reply != "reply" {
+		t.Fatalf("headless reply code %d", code)
 	}
 }

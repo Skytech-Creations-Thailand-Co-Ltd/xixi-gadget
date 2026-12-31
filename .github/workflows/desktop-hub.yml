@@ -33,5 +33,13 @@ jobs:
       - run: go vet ./...
       - run: go build -trimpath ./cmd/og-hub
       - run: go build -trimpath ./cmd/xixi-voice
+      - name: Build Windows speech helper
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $helper = Join-Path $env:RUNNER_TEMP 'xixi-speech.exe'
+          & .\windows\build-speech.cmd $helper
+          if ($LASTEXITCODE -ne 0) { throw 'Windows speech build failed' }
+          "XIXI_TEST_SPEECH_EXE=$helper" >> $env:GITHUB_ENV
       - name: Run native and simulated voice tests
         run: go test -v -count=1 -timeout 3m ./...

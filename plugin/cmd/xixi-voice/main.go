@@ -4,7 +4,9 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,10 +31,20 @@ const (
 	noSpeech       = 47
 )
 
+//go:embed voice-only.yml
+var voiceOnly []byte
+
+func supportedDSH(cli string) bool {
+	var pkg struct{ Name, Version string }
+	manifest := filepath.Join(filepath.Dir(cli), "..", "package.json")
+	return json.Unmarshal(read(manifest, 1<<20), &pkg) == nil && pkg.Name == "@deepseek-ai/dsh" && pkg.Version == "0.1.1-rc.2"
+}
+
 type config struct {
-	notes                                                   bool
-	windows                                                 bool
-	agent, mode, model, whisper, espeak, sox, shell, script string
+	probe                                                 bool
+	notes                                                 bool
+	windows                                               bool
+	agent, mode, model, whisper, espeak, sox, helper, cli string
 }
 
 func executable(path string) bool {
@@ -51,23 +63,41 @@ func load() (config, error) {
 	if !executable(c.agent) {
 		return c, errors.New("XIXI_AGENT must name one absolute local executable")
 	}
-	if c.mode != "" && c.mode != "stdin" && c.mode != "hermes" {
-		return c, errors.New("choose stdin or hermes in XIXI_AGENT_MODE")
+	if c.mode != "" && c.mode != "stdin" && c.mode != "hermes" && c.mode != "dsh" {
+		return c, errors.New("choose stdin, hermes or dsh in XIXI_AGENT_MODE")
 	}
 	if c.windows {
 		self, err := os.Executable()
 		if err != nil {
 			return c, errors.New("cannot locate adapter")
 		}
-		c.script = filepath.Join(filepath.Dir(self), "speech.ps1")
-		c.shell = filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-		if f, err := os.Stat(c.script); err != nil || !f.Mode().IsRegular() || !executable(c.shell) {
-			return c, errors.New("install speech.ps1 next to xixi-voice.exe and check Windows PowerShell")
+		c.helper = filepath.Join(filepath.Dir(self), "xixi-speech.exe")
+		if !executable(c.helper) {
+			return c, errors.New("build xixi-speech.exe alongside xixi-voice.exe (see plugin/desktop.md)")
+		}
+		if c.mode == "dsh" {
+			if os.Getenv("XIXI_MEETINGS") == "1" {
+				return c, errors.New("DSH mode is PTT only. Disable meetings")
+			}
+			c.cli = os.Getenv("XIXI_DSH_CLI")
+
+			if !strings.EqualFold(filepath.Base(c.agent), "node.exe") {
+				return c, errors.New("DSH mode requires node.exe, not a desktop launcher")
+			}
+			if f, err := os.Stat(c.cli); err != nil || !f.Mode().IsRegular() || !filepath.IsAbs(c.cli) || !strings.EqualFold(filepath.Base(c.cli), "bin.js") {
+				return c, errors.New("set XIXI_DSH_CLI to the absolute dsh/lib/bin.js path")
+			}
+			if !supportedDSH(c.cli) {
+				return c, errors.New("unverified DSH bundle: this voice-only profile supports stock @deepseek-ai/dsh 0.1.1-rc.2")
+			}
 		}
 		if os.Getenv("XIXI_CULTURE") == "" {
 			return c, errors.New("set XIXI_CULTURE to an installed recognizer culture")
 		}
 	} else {
+		if c.mode == "dsh" {
+			return c, errors.New("DSH mode is currently Windows-only")
+		}
 		c.model = os.Getenv("XIXI_MODEL")
 		if f, err := os.Stat(c.model); err != nil || !filepath.IsAbs(c.model) || !f.Mode().IsRegular() || f.Size() == 0 {
 			return c, errors.New("set XIXI_MODEL to an absolute whisper.cpp model path")
@@ -140,7 +170,7 @@ func read(path string, limit int64) []byte {
 }
 
 func speech(c config, ctx context.Context, dir, action string) error {
-	cmd := exec.CommandContext(ctx, c.shell, "-NoProfile", "-NonInteractive", "-File", c.script, "-Action", action)
+	cmd := exec.CommandContext(ctx, c.helper, action)
 	cmd.Dir = dir
 	if action == "check" {
 		cmd.Stdout = os.Stdout
@@ -196,7 +226,7 @@ func ask(ctx context.Context, c config, dir, text string) (string, int) {
 	ctx, cancel := context.WithTimeout(ctx, 38*time.Second)
 	defer cancel()
 	var args []string
-	if c.mode == "hermes" {
+	if c.mode == "hermes" || c.mode == "dsh" {
 		prompt := text
 		if !c.notes {
 			guide := "Meeting recording is unavailable on this connection. Never claim to have started it."
@@ -206,20 +236,46 @@ func ask(ctx context.Context, c config, dir, text string) (string, int) {
 			guide += modeGuide()
 			prompt = "Give a brief spoken reply in the speaker's language. Answer only. Do not use tools or take actions. " + guide + "\nUser: " + text
 		}
-		if os.WriteFile(filepath.Join(dir, "prompt"), []byte(prompt), 0600) != nil {
-			return "", agentFailure
+		if c.mode == "dsh" {
+			// One positional argument, passed directly to Node. No cmd.exe or PowerShell.
+			if c.notes || strings.ContainsRune(prompt, 0) {
+				return "", agentFailure
+			}
+			patch := filepath.Join(dir, "voice-only.yml")
+			if os.WriteFile(patch, voiceOnly, 0600) != nil {
+				return "", agentFailure
+			}
+			args = []string{c.cli, "--profile", "headless", "--patch", patch, "--", prompt}
+		} else {
+			if os.WriteFile(filepath.Join(dir, "prompt"), []byte(prompt), 0600) != nil {
+				return "", agentFailure
+			}
+			args = []string{"chat", "-Q", "--oneshot", "--query-file", "prompt", "--toolsets", "clarify", "--max-turns", "1"}
 		}
-		args = []string{"chat", "-Q", "--oneshot", "--query-file", "prompt", "--toolsets", "clarify", "--max-turns", "1"}
 	}
 	cmd := exec.CommandContext(ctx, c.agent, args...)
 	cmd.Dir = dir
-	if c.mode != "hermes" {
+	if c.mode == "" || c.mode == "stdin" {
 		cmd.Stdin = strings.NewReader(text + "\n")
+	}
+	var diagnostics replyBuffer
+	if c.probe {
+		cmd.Stderr = &diagnostics
 	}
 	var output replyBuffer
 	cmd.Stdout = &output
 	cmd.WaitDelay = time.Second
 	wait := cmd.Run()
+	if c.probe && wait != nil {
+		// Only print fixed diagnostics. Provider errors can contain keys or request details.
+		msg := strings.ToLower(diagnostics.data.String())
+		switch {
+		case strings.Contains(msg, "authentication fails"), strings.Contains(msg, "unauthorized"), strings.Contains(msg, "invalid api key"):
+			fmt.Fprintln(os.Stderr, "Agent authentication rejected. Check the provider credentials under the Hub account.")
+		case strings.Contains(msg, "task is required"):
+			fmt.Fprintln(os.Stderr, "Agent requires a task argument. Check XIXI_AGENT_MODE.")
+		}
+	}
 	buf := output.data.Bytes()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return "", agentTimeout
@@ -323,12 +379,35 @@ func run() int {
 	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
 	if len(os.Args) > 1 {
+		if len(os.Args) == 2 && os.Args[1] == "-check-agent" {
+			dir, err := os.MkdirTemp("", "xixi-probe-")
+			if err != nil {
+				return captureFailure
+			}
+			defer os.RemoveAll(dir)
+			c.probe = true
+			_, code := ask(ctx, c, dir, "Answer with the number two. Do not use any tools.")
+			if code != 0 {
+				fmt.Fprintln(os.Stderr, "Agent probe failed. Check headless login, provider access and UTF-8 stdout. Exit", code)
+				return code
+			}
+			fmt.Println("Agent returned a nonempty UTF-8 reply.")
+			return 0
+		}
 		if len(os.Args) != 2 || os.Args[1] != "-check" {
 			return 2
 		}
 		if c.windows && speech(c, ctx, "", "check") != nil {
-			fmt.Fprintln(os.Stderr, "Check Windows speech installation and script policy")
+			fmt.Fprintln(os.Stderr, "Check the installed Windows recognizer, matching desktop voice and xixi-speech.exe")
 			return 1
+		}
+		if c.windows {
+			code := probeSpeech(ctx, c)
+			if code != 0 {
+				fmt.Fprintln(os.Stderr, "Local speech loopback failed. Exit", code)
+				return code
+			}
+			fmt.Println("Local speech loopback passed. Agent not contacted.")
 		}
 		fmt.Println("Adapter paths checked. Test an actual PTT exchange before reporting readiness.")
 		return 0
@@ -353,4 +432,29 @@ func modeGuide() string {
 		g += " Only for an explicit request to start recording right now, return exactly XIXI/1 MEETING START to request one button confirmation. An upcoming meeting needs instructions only."
 	}
 	return g
+}
+
+// No microphone, external agent or transcript logging. Only the synthetic phrase is used.
+func probeSpeech(ctx context.Context, c config) int {
+	dir, err := os.MkdirTemp("", "xixi-speech-")
+	if err != nil {
+		return captureFailure
+	}
+	defer os.RemoveAll(dir)
+	phrase := os.Getenv("XIXI_TEST_PHRASE")
+	if phrase == "" {
+		phrase = "Hello from the gadget."
+		if strings.HasPrefix(strings.ToLower(os.Getenv("XIXI_CULTURE")), "zh") {
+			phrase = "一加一等于几？"
+		}
+	}
+	pcm := synthesize(ctx, c, dir, phrase)
+	if len(pcm) < 3200 || bytes.Count(pcm, []byte{0}) == len(pcm) {
+		return ttsFailure
+	}
+	if os.WriteFile(filepath.Join(dir, "input.wav"), wav(pcm), 0600) != nil {
+		return captureFailure
+	}
+	_, code := recognize(ctx, c, dir)
+	return code
 }

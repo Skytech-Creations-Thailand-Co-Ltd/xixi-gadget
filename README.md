@@ -47,7 +47,7 @@ The Hub starts a turn on demand. There is no scheduled agent polling. The agent 
 | --- | --- | --- |
 | macOS | Apple Speech and system voices | [macOS adapter](plugin/macos/README.md) |
 | Linux | whisper.cpp, eSpeak NG and SoX | [Linux adapter](plugin/desktop.md#linux) |
-| Windows | Windows PowerShell 5.1 and installed System.Speech recognizers and voices | [Windows adapter](plugin/desktop.md#windows) |
+| Windows | Native .NET Framework System.Speech with installed desktop language packs · [DSH setup](plugin/desktop.md#deepseek-harness-on-windows) | [Windows adapter](plugin/desktop.md#windows) |
 
 Start with the [Hub installation guide](plugin/README.md). Each host uses the same firmware, WSS endpoint and one selected local agent. Check that your preferred spoken language is available on that host.
 
