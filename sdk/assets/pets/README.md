@@ -10,6 +10,19 @@ On a build with growth support, download [QiBaoBao.zip](QiBaoBao.zip), connect t
 
 The ZIP contains seven transparent PNG sheets named `001.png` through `007.png` in order at the root, stored without compression or extra metadata. Each sheet is 1536 × 2288 pixels with eight columns and eleven rows of 192 × 208 cells. Use 7, 8, 8, 4, 5, 8, 6, 6, 6, 8 and 8 frames per row, leaving unused cells transparent. That gives 518 active frames. Keep the ZIP within 24 MiB, each PNG within 12 MiB and the converted growth pack within 5 MiB.
 
+## Draw the voice states
+
+Use these one-based rows at every age. Start with a readable expression in the first frame and keep the character centered. The remaining cells on each row are transparent.
+
+| Action | Row | Loop |
+| --- | --- | --- |
+| Hold PTT | 7 | Six frames, closed mouth, attentive head tilt and inward sound ripples by the ear. |
+| Release PTT and wait for audio | 9 | Six frames, eyes up, closed mouth and thought bubble with 1, 1, 2, 2, 3, 3 dots. Keep looping through buffering. |
+| Play the reply | 4 | Four mouth shapes in order, wide with tongue, nearly closed, rounded O and closed smile. |
+| Reconnect | 8 | Six frames, antenna with 1, 2, 3 signal arcs twice. |
+
+Use matching firmware and artwork. Older designs may still wave or run on these rows.
+
 ## Rebuild the factory artwork
 
 Run the renderer from this directory with Python 3, Pillow and NumPy. The example uses a new output directory because the renderer overwrites files with matching names.

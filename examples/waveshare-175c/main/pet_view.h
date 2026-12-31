@@ -24,8 +24,8 @@ extern "C" {
 #define PET_VIEW_FRAME_BYTES      (PET_VIEW_IMG_W * PET_VIEW_IMG_H * 2u)
 
 #define PET_VIEW_ST_IDLE          0u
-#define PET_VIEW_ST_WAVE          1u
-#define PET_VIEW_ST_WAIT          2u
+#define PET_VIEW_ST_TALK          1u
+#define PET_VIEW_ST_HEAR          2u
 #define PET_VIEW_ST_WORKING       3u
 
 #include "pet_render.h"

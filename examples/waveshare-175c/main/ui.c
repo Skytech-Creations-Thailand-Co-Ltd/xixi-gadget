@@ -845,11 +845,8 @@ static void ui_show(lv_obj_t * obj, bool visible)
 }
 
 /* ---- state table --------------------------------------------------------
- * pet: 0 idle · 1 waving · 2 waiting · 3 review · 4 failed
- *   offline    -> 0 idle      connecting -> 2 waiting
- *   ready      -> 0 idle      listening  -> 2 waiting
- *   thinking   -> 3 review · 4 failed   speaking   -> 1 waving (talking gesture)
- *   error      -> 0 idle
+ * pet: 0 idle, 1 speaking, 2 listening, 3 thinking, 4 failed, 5 reconnecting.
+ * Buffering shares the thinking state so it cannot restart the loop.
  * ---------------------------------------------------------------------- */
 typedef struct {
     const char * key;
@@ -861,17 +858,17 @@ typedef struct {
 
 static const ui_state_map_t s_states[] = {
     { "offline",    "Offline",    "Hub down", 0, false },
-    { "connecting", "Connecting", "Hub link", 2, false },
+    { "connecting", "Connecting", "Hub link", 5, false },
     { "ready",      "Ready",      "Hub up",   0, false },
     { "listening",  "Listening",  "Hub live", 2, false },
-    { "confirm_rec", "Start meeting?", "Hub live", 1, false },
-    { "confirm_m0", "Meeting: buttons only?", "Hub live", 1, false },
-    { "confirm_m1", "Meeting: add voice?", "Hub live", 1, false },
-    { "confirm_t0", "Translate: buttons only?", "Hub live", 1, false },
-    { "confirm_t1", "Translate: add voice?", "Hub live", 1, false },
-    { "modes_saved", "Mode saved", "Hub live", 1, false },
+    { "confirm_rec", "Start meeting?", "Hub live", 0, false },
+    { "confirm_m0", "Meeting: buttons only?", "Hub live", 0, false },
+    { "confirm_m1", "Meeting: add voice?", "Hub live", 0, false },
+    { "confirm_t0", "Translate: buttons only?", "Hub live", 0, false },
+    { "confirm_t1", "Translate: add voice?", "Hub live", 0, false },
+    { "modes_saved", "Mode saved", "Hub live", 0, false },
     { "requesting", "Release now - waiting for Hub", "Hub live", 3, false },
-    { "meeting", "REC  Meeting", "Hub live", 2, false },
+    { "meeting", "REC  Meeting", "Hub live", 0, false },
     { "saving", "Saving meeting...", "Hub live", 3, false },
     { "mode_error", "Mode unavailable", "Hub live", 4, false },
     { "notes_busy", "Writing notes...", "Hub live", 3, false },

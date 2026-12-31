@@ -50,7 +50,11 @@ int main(void)
     assert(pet_view_frame == 6);
     pet_view_end_look();
     assert(!pet_view_frame);
-    pet_view_state(3);
+    pet_view_state(5); // Antenna is reserved for reconnecting.
+    assert(pet_view_frame == 56);
+    pet_view_state(2); // Listening
+    assert(pet_view_frame == 48);
+    pet_view_state(3); // Thinking and buffering
     assert(pet_view_frame == 64);
     now += delay;
     pet_view_timer_cb(&t);
@@ -64,5 +68,9 @@ int main(void)
     now += delay;
     pet_view_timer_cb(&t);
     assert(pet_view_frame == 66 && delay == 143);
+    pet_view_state(1);
+    assert(pet_view_frame == 24);
+    pet_view_state(0);
+    assert(pet_view_frame == 0);
     puts("9 tracks x 3, rollover, 17 gaze poses, state and resume OK");
 }

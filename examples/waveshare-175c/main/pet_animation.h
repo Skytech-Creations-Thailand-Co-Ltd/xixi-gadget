@@ -7,7 +7,7 @@
 // Included by pet_view.h after the frame decoder and LVGL widget globals.
 #define PET_VIEW_COLS         8u   /* frames per sheet row                   */
 #define PET_VIEW_ROWS         18u   /* sheet rows                            */
-#define PET_VIEW_STATES       5u   /* pet states                            */
+#define PET_VIEW_STATES       6u   /* pet states                            */
 #define PET_VIEW_PLAY_REPEAT  3u   /* preview repeats before falling to idle*/
 #define PET_VIEW_HIDDEN_POLL  100u /* poll period while hidden (ms)         */
 #define PET_VIEW_MIN_PERIOD   1u   /* never busy-spin the timer             */
@@ -26,19 +26,19 @@ static const pet_view_row_t pet_view_rows[PET_VIEW_ROWS] = {
     { 6,  660, 1920, pet_view_idle_durations }, /* 0 idle    */
     { 8,  120,  220, NULL },                  /* 1 right   */
     { 8,  120,  220, NULL },                  /* 2 left    */
-    { 4,  140,  280, NULL },                  /* 3 wave    */
+    { 4,  140,  280, NULL },                  /* 3 talk    */
     { 5,  140,  280, NULL },                  /* 4 jump    */
     { 8,  140,  240, NULL },                  /* 5 failed  */
-    { 6,  150,  260, NULL },                  /* 6 wait    */
-    { 6,  120,  220, NULL },                  /* 7 running */
-    { 6,  150,  280, NULL },                  /* 8 review  */
+    { 6,  150,  260, NULL },                  /* 6 hear    */
+    { 6,  120,  220, NULL },                  /* 7 connect */
+    { 6,  150,  280, NULL },                  /* 8 think   */
     {8,150,200,NULL},{8,150,200,NULL},
     {8,130,340,NULL},{8,250,500,NULL},{8,570,920,NULL},
     {8,130,350,NULL},{8,130,330,NULL},{6,140,300,NULL},{1,2900,2900,NULL},
 };
 
-/* state -> row: idle, wave, waiting, review, failed */
-static const uint8_t pet_view_state_rows[PET_VIEW_STATES] = { 0, 3, 6, 8, 5 };
+/* state -> row: idle, speaking, listening, thinking, failed, reconnecting */
+static const uint8_t pet_view_state_rows[PET_VIEW_STATES] = { 0, 3, 6, 8, 5, 7 };
 
 /* running animation */
 static bool pet_view_looking;

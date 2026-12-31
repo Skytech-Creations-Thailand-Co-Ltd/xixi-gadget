@@ -110,7 +110,7 @@ static void buddy_action(int action){
         snprintf(feedback,sizeof feedback,"+%u XP   %s", (unsigned)buddy.today-before, buddy.stage?"Yum!":"Tap to hatch");
         fx_until=t+1900;
     }
-    if(pet_view_img && !pet_view_st)pet_view_play(extra_active()?(action==0?14:11):(action==3?4:3),false);
+    if(pet_view_img && !pet_view_st)pet_view_play(extra_active()?(action==0?14:11):4,false);
 }
 void companion_key(void){
     if(!ui_lock())return;
@@ -291,8 +291,8 @@ static void life_draw(lv_timer_t *timer){
     if(!busy && !sleeping && !show_egg && !notice_visible && !fx){
         if(now>=activity_at && pet_view_img && !pet_view_st && pet_view_anim_row==0){
             static unsigned turn;
-            const uint8_t moves[]={1,7,2,3,1,extra_active()?16:4,2,4};
-            pet_view_play(buddy.food<40?(extra_active()?12:6):moves[turn++%8],false);
+            const uint8_t moves[]={1,4,2,1,2,extra_active()?16:4,2,4};
+            pet_view_play(buddy.food<40?(extra_active()?12:5):moves[turn++%8],false);
             activity_at=now+45000;
         }
         if(!buddy.muted && chirp_now &&

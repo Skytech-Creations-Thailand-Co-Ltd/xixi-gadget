@@ -40,10 +40,62 @@ def puff(w, h, palette, pear=0):
     )
 
 
+def voice_cues(im, r, c):
+    if r not in (6, 7, 8):
+        return im
+    # Hand-drawn state cues stay readable even at hatchling size.
+    overlay = Image.new("RGBA", (576, 624))
+    pen = ImageDraw.Draw(overlay)
+    edge = "#184167"
+
+    def oval(x, y, w, h, fill, outline=None, stroke=2):
+        pen.ellipse(
+            ((x - w) * 3, (y - h) * 3, (x + w) * 3, (y + h) * 3),
+            fill,
+            outline,
+            stroke * 3,
+        )
+
+    def arc(x, y, k, start, end, color):
+        for stroke, col in ((6, edge), (3, color)):
+            pen.arc(
+                ((x - k) * 3, (y - k) * 3, (x + k) * 3, (y + k) * 3),
+                start,
+                end,
+                col,
+                3 * stroke,
+            )
+
+    if r == 6:
+        # A tiny cyan microphone at the ear and inward sound.
+        x, y = 33, 99
+        oval(x, y, 6, 11, "#5bfff2", edge)
+        for w, col in ((7, edge), (3, "#b6fffa")):
+            pen.line((x * 3, 111 * 3, x * 3, 119 * 3), col, w * 3)
+            pen.line((26 * 3, 119 * 3, 40 * 3, 119 * 3), col, w * 3)
+        arc(x, y + 3, 14, 0, 180, "#c4fffc")
+        for i in range(3 - c % 3):
+            arc(43, 97, 19 + i * 8, 145, 215, "#86fff4")
+    if r == 7:
+        x, y = 145, 45
+        for n in range(1 + c % 3):
+            arc(x, y, 14 + 10 * n, 218, 322, "#ffca4d")
+        pen.line((x * 3, y * 3, x * 3, (y + 14) * 3), edge, 6 * 3)
+        oval(x, y, 5, 5, "#ffcf61", edge)
+    if r == 8:
+        oval(122, 57, 3, 3, "#fff", edge, 1)
+        oval(132, 48, 5, 5, "#fff", edge, 1)
+        oval(150, 29, 30, 17, "#fff", edge)
+        for i in range(1 + c // 2):
+            oval(136 + 14 * i, 29, 4, 4, "#344582")
+    im.alpha_composite(overlay.resize(im.size, Image.Resampling.LANCZOS))
+    return im
+
+
 def draw(s, r, c):
     t = 2 * pi * c / N[r]
     a, b = sin(t), cos(t)
-    run = r in (1, 2, 7)
+    run = r in (1, 2)
     side = -1 if r == 2 else 1 if r == 1 else 0
     asleep = r == 13 or (r == 17 and c == 5)
     low = r == 17 and c == 4
@@ -109,8 +161,8 @@ def draw(s, r, c):
             18 * stride,
         )
         lift = 0
-        if r == 3 and sign == 1:
-            lift = 49 + a * 8
+        if r == 6 and sign == -1:
+            lift = 37 + a * 4
         elif jump or r == 14:
             lift = 36 + 8 * b
         elif run:
@@ -132,6 +184,12 @@ def draw(s, r, c):
     stamp(96 + side * 5, 151 + 1.3 * a, 34, 25, ("#e3f5ff", "#b4defd", "#74acde"))
     x = 96 + lean + 1.5 * a
     y = 108 + round(2 * b) + 5 * sad + 7 * asleep
+    if r == 6:
+        x -= 7 + 2 * a
+        y += 2 * b
+    if r == 8:
+        x += 3
+        y -= 3
     # Curled lobes make up the cloud crown. The little sun rises with age.
     hy = y - 49 + sin(t + 0.6) * 1.5
     for sign in (-1, 1):
@@ -162,8 +220,8 @@ def draw(s, r, c):
             arc(96, 166, 17 - j * 4, 15 - j * 4, 181, 359, col, 3)
     # Pupil motion and expressions.
     gaze = (c + 8 * (r == 10)) * pi / 8
-    gx = 5 * sin(gaze) if r in (9, 10) else 4 * cos(t + 0.3) if r == 6 else 0
-    gy = -4 * cos(gaze) if r in (9, 10) else 3 if sad else 0
+    gx = 5 * sin(gaze) if r in (9, 10) else -5 if r == 6 else 5 if r == 8 else 0
+    gy = -4 * cos(gaze) if r in (9, 10) else -5 if r == 8 else 3 if sad else 0
     shut = asleep or full or (r == 0 and c == 3) or (r == 14 and 1 <= c <= 5)
     for sign in (-1, 1):
         ex = x + sign * 18 + gx
@@ -184,7 +242,15 @@ def draw(s, r, c):
             dot(ex + 2, ey + 3, 0.9, 0.85, "#a77764")
     if sad:
         arc(x, y + 8, 5, 3, 197, 343, "#624550")
-    elif r in (7, 8, 15, 16) or (r == 11 and c < 6):
+    elif r == 3 and c != 3:
+        w, h = [(10, 9), (7, 2), (5, 6)][c]
+        dot(x, y + 9, w, h, "#572335")
+        if c != 1:
+            dot(x, y + 9 + h * 0.48, w * 0.63, h * 0.43, "#ff8a94")
+    elif r == 8:
+        dot(x, y + 7, 4, 1.4, "#432c38")
+        stamp(x + 10, y + 19 + 1.3 * b, 9, 12, cream, 33)
+    elif r in (15, 16) or (r == 11 and c < 6):
         h = 3 + 2.1 * b
         dot(x, y + 6, 4.5, h, "#632735")
         dot(x, y + 6 + h * 0.45, 2.6, h * 0.42, "#ff9192")
@@ -233,6 +299,7 @@ def draw(s, r, c):
     im = im.resize((round(192 * k), round(208 * k)), Image.Resampling.LANCZOS)
     out = Image.new("RGBA", (192, 208))
     out.alpha_composite(im, ((192 - im.width) // 2, 194 - round(194 * k) + dy))
+    voice_cues(out, r, c)
     # Quantize before packing so the downloadable PNGs fit on the board.
     pixels = np.asarray(out).copy()
     pixels[:, :, :3] = (pixels[:, :, :3] // 12) * 12 + 3

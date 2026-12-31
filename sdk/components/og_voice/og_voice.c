@@ -278,7 +278,6 @@ static void og_play_task(void *arg)
             local = true;
             decoder = (og_ima_t){0};
             offset = 0;
-            og_set_state("speaking");
         }
         if (local) {
             unsigned remaining = g_ctx.total - offset;
@@ -345,6 +344,9 @@ static void og_play_task(void *arg)
             og_set_state("speaker_error");
             continue;
         }
+        // Compressed and PCM replies both wait for the first successful write.
+        if (!g_ctx.played && !g_ctx.playback_failed && esp_websocket_client_is_connected(g_ctx.ws))
+            og_set_state("speaking");
         g_ctx.played += item.len;
         if (g_ctx.total && g_ctx.played <= g_ctx.total && (g_ctx.played % 3200 == 640 || g_ctx.played == g_ctx.total))
             og_report((g_ctx.played * 100u) / g_ctx.total,(g_ctx.total-g_ctx.played+31999u)/32000u);
@@ -536,8 +538,8 @@ static void og_handle_frame(const og_frame_view_t *v)
             g_ctx.download_us = esp_timer_get_time();
             if (!g_ctx.compressed || g_ctx.total == 0 || (g_ctx.total & 1) ||
                 g_ctx.total > OG_IMA_LIMIT * 4u) g_ctx.playback_failed = true;
-            og_set_state("buffering");
-        } else og_set_state("speaking");
+        }
+        og_set_state("buffering");
         break;
     case OG_K_OUTPUT: {
         int64_t stamp=esp_timer_get_time();
