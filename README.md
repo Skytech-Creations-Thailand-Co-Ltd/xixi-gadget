@@ -69,8 +69,8 @@ flowchart TD
 
 - **With your own agent** — [Copy the setup request](AGENT-SETUP.md). A new board can be prepared over USB without a phone. Keep private files outside the checkout.
 - **With TavinConnects** — Install the [desktop Hub](plugin/README.md) and flash the firmware and pet pack first. Use **Add device → Find it nearby**, verify the device suffix and pair. The app can scan for 2.4 GHz networks, add or forget saved networks (up to eight), set the Hub WSS URL and device key, and sync the current preview and upload a replacement ZIP on compatible versions. The agent is selected on the computer.
-- **Beta access** — [Join the public iOS TestFlight group](https://testflight.apple.com/join/44PnQeqK). Build 70 adds growth previews and pet-first sync for compatible gadgets.
-- **Android** — [Download TavinConnects 1.0.2 (70) APK](https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/releases/download/tavinconnects-android-1.0.2-70/TavinConnects-Android-1.0.2-70.apk). Package `com.skytech.skytech_setup`. SHA-256 `a6680bc144917561d14cff2e6e7a543350bc016f45489a3b78928dcbc667b85d`. A physical Android handset smoke test is pending. USB setup works without the app.
+- **Beta access** — [Join the public iOS TestFlight group](https://testflight.apple.com/join/44PnQeqK). Build 71 includes updated expressions and agent prompt instructions for all seven stages.
+- **Android** — [Download TavinConnects 1.0.2 (71) APK](https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/releases/download/tavinconnects-android-1.0.2-71/TavinConnects-Android-1.0.2-71.apk). Package `com.skytech.skytech_setup`. SHA-256 `d86fa0d6206e206ed30bc10f2944429d98f1319d475797b0a90e5766a26155ce`. A physical Android handset smoke test is pending. USB setup works without the app.
 
 ## Firmware updates · planned
 
