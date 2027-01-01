@@ -49,6 +49,24 @@ flowchart TD
 
 The Hub starts a turn on demand. There is no scheduled agent polling. The agent runs with the permissions and tools you choose. Check any external services it uses before sending sensitive material. The voice path requires no Skytech account or Skytech API.
 
+## xixi-gadget + SC-J26 · 耳機模式預覽
+
+At a shared desk, you may want to hear your assistant’s reply without playing it
+through xixi’s speaker. The **SC-J26** open-ear earbuds from **Tavin Devices
+(泰维德)** are designed to handle both sides of the conversation while you keep
+using xixi’s physical button.
+
+![SC-J26 and xixi-gadget integration preview. Hold xixi’s lower button to speak through the earbuds, release to send the question to the computer Hub, then hear the answer in the earbuds.](docs/assets/SC-J26.gif)
+
+1. **Hold xixi’s lower button.** The SC-J26 microphone sends your voice to xixi over Bluetooth Low Energy.
+2. **Release to send.** The microphone switches off. xixi sends the question over Wi-Fi to the Hub on your computer, which calls your configured agent.
+3. **Listen through the earbuds.** xixi routes the spoken reply back to SC-J26. The microphone stays off until you press again.
+
+> **Integration preview.** The current public build uses the onboard microphone and speaker. The headset workflow shown above requires compatible firmware and a separate SC-J26 driver.
+
+[Explore the Skychers ESP32 SDK](https://github.com/Skychers/ows4gadget-esp32-sdk)
+· [Ask Tavin Devices about SC-J26 pricing and availability](https://tavindevices.myshopify.com/pages/contact)
+
 ## Choose a host
 
 | Host | Local speech | Setup |
