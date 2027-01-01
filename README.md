@@ -6,7 +6,15 @@
 
 An open-source voice companion for people who want a physical push-to-talk button for an agent running on their own computer. **Star the project to support development; watch the repo for updates, and use Issues to shape the roadmap.**
 
-**[▶ Watch the walkthrough · 觀看功能介紹](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/)** · [English (1:21)](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/?lang=en) · [普通話・繁體字幕 (1:11)](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/?lang=zh)
+## Download TavinConnects · 下載 App
+
+Set up Wi-Fi, connect your Hub and customize your pet over Bluetooth. Tap a link or scan a QR code. The app is optional.
+
+| [**iOS · Join TestFlight**](https://testflight.apple.com/join/44PnQeqK) | [**Android · Download APK**](https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/releases/download/tavinconnects-android-1.0.2-71/TavinConnects-Android-1.0.2-71.apk) |
+| :---: | :---: |
+| [<img src="docs/assets/ios.png" width="148" alt="Scan to join the TavinConnects iOS beta">](https://testflight.apple.com/join/44PnQeqK) | [<img src="docs/assets/android.png" width="148" alt="Scan to download the TavinConnects Android APK">](https://github.com/Skytech-Creations-Thailand-Co-Ltd/xixi-gadget/releases/download/tavinconnects-android-1.0.2-71/TavinConnects-Android-1.0.2-71.apk) |
+
+**[▶ Watch the walkthrough · 觀看功能介紹](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/)** · [English (1:30)](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/?lang=en) · [普通話・繁體字幕 (1:20)](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/?lang=zh)
 
 [![Watch xixi in English or Mandarin · 觀看英文或中文介紹](docs/assets/social-preview.png)](https://skytech-creations-thailand-co-ltd.github.io/xixi-gadget/)
 
